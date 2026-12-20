@@ -10,10 +10,10 @@
 #include "activities/Activity.h"
 #include "activities/apps/lua/LuaRunner.h"
 #include "activities/network/WifiSelectionActivity.h"
-#include "network/AppHttpClient.h"
-#include "network/WifiUtils.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "network/AppHttpClient.h"
+#include "network/WifiUtils.h"
 
 class LuaAppActivity : public Activity {
  public:
