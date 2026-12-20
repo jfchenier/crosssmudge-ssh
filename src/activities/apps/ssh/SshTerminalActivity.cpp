@@ -1,10 +1,12 @@
 #include "SshTerminalActivity.h"
 
+#include <FontCacheManager.h>
 #include <HalStorage.h>
 #include <I18n.h>
 #include <KeyEncoder.h>
 #include <KeyInput.h>
 #include <Logging.h>
+#include <SdCardFont.h>
 
 #include <algorithm>
 
@@ -25,6 +27,13 @@ constexpr int kFullRefreshEvery = 40;                // fast updates between gho
 constexpr unsigned long kDisconnectArmMs = 3000;
 constexpr int kScrollStep = 5;
 constexpr int kStatusBarPad = 4;
+
+// Monospace terminal font. scripts/build-terminal-font.sh makes it (JetBrains
+// Mono Nerd Font Mono by default, sized for 80 columns in landscape); any other
+// Nerd Font converted the same way can replace it without a rebuild. It sits
+// outside /.fonts so it is not offered as a reader font.
+constexpr const char* kTerminalFontPaths[] = {"/.crosssmudge/fonts/terminal.cpfont"};
+constexpr int kTerminalFontId = 0x7E57F047;  // fixed id, distinct from the generated built-in ids
 
 bool isSshAvailable() {
 #if CROSSSMUDGE_APP_CAP_SSH
@@ -51,6 +60,7 @@ void SshTerminalActivity::onEnter() {
 
 void SshTerminalActivity::onExit() {
   endSession();
+  unloadTerminalFont();
   keyinput::setCaptureEnabled(false);
   renderer.setOrientation(initialOrientation_);
 #if !defined(SIMULATOR)
@@ -129,11 +139,53 @@ void SshTerminalActivity::endSession() {
   }
 }
 
+bool SshTerminalActivity::loadTerminalFont() {
+  if (termFont_) return true;
+  if (renderer.getFontMap().count(kTerminalFontId) != 0) return false;
+  for (const char* path : kTerminalFontPaths) {
+    if (!Storage.exists(path)) continue;
+    auto* font = new (std::nothrow) SdCardFont();
+    if (!font) return false;
+    if (!font->load(path)) {
+      LOG_ERR("SSH", "Terminal font %s failed to load", path);
+      delete font;
+      continue;
+    }
+    renderer.registerSdCardFont(kTerminalFontId, font);
+    renderer.insertFont(kTerminalFontId, EpdFontFamily(font->getEpdFont(0), font->getEpdFont(1), font->getEpdFont(2),
+                                                       font->getEpdFont(3)));
+    termFont_ = font;
+    termFontId_ = kTerminalFontId;
+    LOG_INF("SSH", "Terminal font %s", path);
+    return true;
+  }
+  return false;
+}
+
+void SshTerminalActivity::unloadTerminalFont() {
+  if (!termFont_) return;
+  if (fontId_ == termFontId_) fontId_ = SMALL_FONT_ID;
+  renderer.removeFont(termFontId_);  // also drops it from the SD font map
+  delete termFont_;
+  termFont_ = nullptr;
+  termFontId_ = 0;
+}
+
 void SshTerminalActivity::layoutTerminal() {
   fontId_ = SMALL_FONT_ID;
-  // The firmware has no monospace font yet, so glyphs are centred in fixed
-  // cells as wide as a digit. That gives 80 columns in landscape; the few
-  // wider glyphs (M, W, @) overlap their neighbours by a pixel or two.
+  if (loadTerminalFont()) {
+    // Metrics come from the SD file, so warm the digit before measuring.
+    renderer.ensureSdCardFontReady(termFontId_, "0");
+    if (renderer.getTextWidth(termFontId_, "0") > 0) {
+      fontId_ = termFontId_;
+    } else {
+      unloadTerminalFont();
+    }
+  }
+  // With the built-in proportional font, glyphs are centred in fixed cells as
+  // wide as a digit. That gives 80 columns in landscape; the few wider glyphs
+  // (M, W, @) overlap their neighbours by a pixel or two. A monospace SD font
+  // fills its cells exactly, Nerd Font icons included.
   cellW_ = std::max(1, renderer.getTextWidth(fontId_, "0"));
   cellH_ = std::max(1, renderer.getLineHeight(fontId_));
   originY_ = cellH_ + kStatusBarPad * 2;
@@ -501,6 +553,32 @@ void SshTerminalActivity::renderPassword() {
 }
 
 void SshTerminalActivity::renderTerminal() {
+  // An SD font only has the glyphs it has read from the card, so the screen is
+  // drawn twice: a scan pass that collects the codepoints, then the real one.
+  auto* fcm = renderer.isSdCardFont(fontId_) ? renderer.getFontCacheManager() : nullptr;
+  if (fcm) {
+    bool ready;
+    {
+      auto scope = fcm->createPrewarmScope();
+      drawTerminalContents();
+      ready = scope.endScanAndPrewarm();
+    }
+    if (!ready) {
+      LOG_ERR("SSH", "Terminal font prewarm failed, using the built-in font");
+      unloadTerminalFont();  // keeps the grid; glyphs are centred in the cells
+    }
+  }
+  drawTerminalContents();
+
+  const bool full = fullRefreshNext_ || ++updatesSinceFull_ >= kFullRefreshEvery;
+  if (full) {
+    fullRefreshNext_ = false;
+    updatesSinceFull_ = 0;
+  }
+  renderer.displayBuffer(full ? HalDisplay::RefreshMode::FULL_REFRESH : HalDisplay::RefreshMode::FAST_REFRESH);
+}
+
+void SshTerminalActivity::drawTerminalContents() {
   renderer.clearScreen();
   const int w = renderer.getScreenWidth();
 
@@ -544,11 +622,4 @@ void SshTerminalActivity::renderTerminal() {
       screen_->clearDirty();
     }
   }
-
-  const bool full = fullRefreshNext_ || ++updatesSinceFull_ >= kFullRefreshEvery;
-  if (full) {
-    fullRefreshNext_ = false;
-    updatesSinceFull_ = 0;
-  }
-  renderer.displayBuffer(full ? HalDisplay::RefreshMode::FULL_REFRESH : HalDisplay::RefreshMode::FAST_REFRESH);
 }

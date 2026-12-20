@@ -12,6 +12,8 @@
 #include "TermScreen.h"
 #include "activities/Activity.h"
 
+class SdCardFont;
+
 // SSH Terminal: pick a saved host, log in with the device key (or a typed
 // password), and use the shell on the e-ink screen in landscape. Keys come
 // from the keyboard router (USB serial today, a BLE keyboard later).
@@ -46,6 +48,11 @@ class SshTerminalActivity : public Activity {
   void loopPassword();
   void loopTerminal();
   void layoutTerminal();
+  // Nerd Font support: a monospace .cpfont on the SD card replaces the
+  // built-in proportional font while the terminal is open.
+  bool loadTerminalFont();
+  void unloadTerminalFont();
+  void drawTerminalContents();
 
   void renderList();
   void renderShowKey();
@@ -66,6 +73,8 @@ class SshTerminalActivity : public Activity {
   std::unique_ptr<term::TermScreen> screen_;
   std::mutex screenMutex_;  // the render task reads screen_ while loop() writes it
   int fontId_ = 0;
+  SdCardFont* termFont_ = nullptr;  // owned; registered with the renderer as termFontId_
+  int termFontId_ = 0;
   int cellW_ = 10;
   int cellH_ = 20;
   int originY_ = 0;
