@@ -9,8 +9,10 @@ namespace keyinput {
 
 namespace {
 
-// 64 events covers a pasted line of text between two UI loop iterations.
-KeyEventQueue<64> g_queue;
+constexpr size_t kQueueCapacity = 128;
+// Headroom for the events one more escape sequence or UTF-8 char can add.
+constexpr size_t kRoomThreshold = kQueueCapacity - 8;
+KeyEventQueue<kQueueCapacity> g_queue;
 std::atomic<bool> g_capture{false};
 std::atomic<uint8_t> g_sources{0};
 std::atomic<bool> g_activity{false};
@@ -40,6 +42,8 @@ void post(const KeyEvent& ev) {
 bool takeActivity() { return g_activity.exchange(false); }
 
 bool poll(KeyEvent& out) { return g_queue.pop(out); }
+
+bool hasRoom() { return g_queue.size() < kRoomThreshold; }
 
 void clear() { g_queue.clear(); }
 
