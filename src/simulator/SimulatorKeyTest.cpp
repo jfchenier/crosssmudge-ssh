@@ -16,8 +16,10 @@
 #include "GfxRenderer.h"
 #include "MappedInputManager.h"
 #include "activities/ActivityManager.h"
+#include "activities/apps/keyboard/BleKeyboardActivity.h"
 #include "activities/apps/lua/LuaAppActivity.h"
 #include "activities/apps/ssh/SshTerminalActivity.h"
+#include "input/BleKeyboardService.h"
 
 extern GfxRenderer renderer;
 extern MappedInputManager mappedInputManager;
@@ -93,8 +95,14 @@ void runSimulatorKeyTestTick() {
   switch (step) {
     case Step::Open:
       LOG_INF("KEYTEST", "Opening %s", appDir);
+      if (const char* layout = std::getenv("CROSSSMUDGE_SIMULATOR_KEYTEST_LAYOUT")) {
+        std::string error;
+        if (!blekbd::setLayout(layout, &error)) LOG_ERR("KEYTEST", "Layout %s: %s", layout, error.c_str());
+      }
       if (std::strcmp(appDir, "ssh") == 0) {
         activityManager.replaceActivity(std::make_unique<SshTerminalActivity>(renderer, mappedInputManager));
+      } else if (std::strcmp(appDir, "blekbd") == 0) {
+        activityManager.replaceActivity(std::make_unique<BleKeyboardActivity>(renderer, mappedInputManager));
       } else {
         activityManager.replaceActivity(
             std::make_unique<LuaAppActivity>(renderer, mappedInputManager, appDir, "Simulator test", "main.lua"));
@@ -118,6 +126,17 @@ void runSimulatorKeyTestTick() {
           return;
         }
         keyinput::feedSerial(static_cast<uint8_t>(c), 0);
+      }
+      // CROSSSMUDGE_SIMULATOR_KEYTEST_HID="2F:00 08:00" presses HID usages
+      // (hex usage:modifiers) through the BLE keyboard layout code.
+      if (const char* hid = std::getenv("CROSSSMUDGE_SIMULATOR_KEYTEST_HID")) {
+        unsigned usage = 0;
+        unsigned mods = 0;
+        int used = 0;
+        while (std::sscanf(hid, " %x:%x%n", &usage, &mods, &used) == 2) {
+          blekbd::injectHidKey(static_cast<uint8_t>(usage), static_cast<uint8_t>(mods));
+          hid += used;
+        }
       }
       step = Step::Settle;
       // Lets the ESC timeout and the app's loop drain the queue; network
