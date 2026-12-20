@@ -1,8 +1,10 @@
 #include "HidLayout.h"
 
+#include <algorithm>
 #include <cctype>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 
 namespace keyinput {
 
@@ -317,10 +319,11 @@ uint32_t HidLayout::entry(uint8_t usage, int level) const {
 }
 
 uint32_t HidKeyTranslator::compose(uint32_t accent, uint32_t base) {
-  for (const auto& c : kCompositions) {
-    if (c.accent == accent && static_cast<uint32_t>(static_cast<unsigned char>(c.base)) == base) return c.result;
-  }
-  return 0;
+  const auto* end = std::end(kCompositions);
+  const auto* it = std::find_if(std::begin(kCompositions), end, [&](const Composition& c) {
+    return c.accent == accent && static_cast<uint32_t>(static_cast<unsigned char>(c.base)) == base;
+  });
+  return it == end ? 0 : it->result;
 }
 
 int HidKeyTranslator::translate(uint8_t usage, uint8_t hidMods, KeyEvent out[2]) {
