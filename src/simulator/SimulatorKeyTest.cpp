@@ -35,7 +35,7 @@ enum class Step { Open, Type, Settle, Dump, Done };
 
 Step step = Step::Open;
 int frames = 0;
-std::string script;   // bytes still to type
+std::string script;  // bytes still to type
 bool scriptLoaded = false;
 
 // CROSSSMUDGE_SIMULATOR_KEYTEST_TYPE overrides the typed bytes. "\r" and

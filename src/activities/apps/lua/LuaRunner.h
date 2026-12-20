@@ -1,9 +1,9 @@
 #pragma once
 
 #include <atomic>
-#include <map>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <string>
 #include <vector>
 

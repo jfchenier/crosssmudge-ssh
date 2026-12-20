@@ -19,7 +19,9 @@ TEST(KeyEncoder, TextAndControl) {
   EXPECT_EQ(term::encodeKey(k(Key::Char, 0, 'a'), false), "a");
   EXPECT_EQ(term::encodeKey(k(Key::Char, 0, 0xE9), false), "\xC3\xA9");
   EXPECT_EQ(term::encodeKey(k(Key::Char, keyinput::MOD_CTRL, 'c'), false), "\x03");
-  EXPECT_EQ(term::encodeKey(k(Key::Char, keyinput::MOD_ALT, 'b'), false), "\x1b" "b");
+  EXPECT_EQ(term::encodeKey(k(Key::Char, keyinput::MOD_ALT, 'b'), false),
+            "\x1b"
+            "b");
   EXPECT_EQ(term::encodeKey(k(Key::Enter), false), "\r");
   EXPECT_EQ(term::encodeKey(k(Key::Backspace), false), "\x7f");
   EXPECT_EQ(term::encodeKey(k(Key::Tab, keyinput::MOD_SHIFT), false), "\x1b[Z");

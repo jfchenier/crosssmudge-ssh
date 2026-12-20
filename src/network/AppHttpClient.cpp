@@ -3,13 +3,13 @@
 #include <Logging.h>
 #include <esp_crt_bundle.h>
 #include <esp_http_client.h>
+#include <strings.h>
 
 #include <algorithm>
 #include <atomic>
 #include <cstring>
 #include <memory>
 #include <mutex>
-#include <strings.h>
 
 #include "network/HttpRedirectPolicy.h"
 #include "network/WifiUtils.h"

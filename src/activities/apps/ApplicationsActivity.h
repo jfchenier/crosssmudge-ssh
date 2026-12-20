@@ -10,9 +10,9 @@
 #include "activities/Activity.h"
 #include "activities/apps/AppSettingsActivity.h"
 #include "activities/apps/AppStoreActivity.h"
-#include "activities/apps/ssh/SshTerminalActivity.h"
 #include "activities/apps/lua/AppPackage.h"
 #include "activities/apps/lua/LuaAppActivity.h"
+#include "activities/apps/ssh/SshTerminalActivity.h"
 
 class ApplicationsActivity : public Activity {
  public:

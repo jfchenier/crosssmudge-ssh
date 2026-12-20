@@ -224,19 +224,34 @@ void TermScreen::handleSgr() {
   for (int i = 0; i < paramCount_; i++) {
     const int p = params_[i];
     switch (p) {
-      case 0: attr_ = ATTR_NONE; break;
-      case 1: attr_ |= ATTR_BOLD; break;
-      case 4: attr_ |= ATTR_UNDERLINE; break;
-      case 7: attr_ |= ATTR_INVERSE; break;
-      case 22: attr_ &= static_cast<uint8_t>(~ATTR_BOLD); break;
-      case 24: attr_ &= static_cast<uint8_t>(~ATTR_UNDERLINE); break;
-      case 27: attr_ &= static_cast<uint8_t>(~ATTR_INVERSE); break;
+      case 0:
+        attr_ = ATTR_NONE;
+        break;
+      case 1:
+        attr_ |= ATTR_BOLD;
+        break;
+      case 4:
+        attr_ |= ATTR_UNDERLINE;
+        break;
+      case 7:
+        attr_ |= ATTR_INVERSE;
+        break;
+      case 22:
+        attr_ &= static_cast<uint8_t>(~ATTR_BOLD);
+        break;
+      case 24:
+        attr_ &= static_cast<uint8_t>(~ATTR_UNDERLINE);
+        break;
+      case 27:
+        attr_ &= static_cast<uint8_t>(~ATTR_INVERSE);
+        break;
       case 38:
       case 48:
         // Extended colour: skip "5;n" or "2;r;g;b".
         if (i + 1 < paramCount_) i += params_[i + 1] == 5 ? 2 : (params_[i + 1] == 2 ? 4 : 0);
         break;
-      default: break;  // colours are ignored on a 1-bit screen
+      default:
+        break;  // colours are ignored on a 1-bit screen
     }
   }
 }
@@ -246,19 +261,25 @@ void TermScreen::handleMode(bool set) {
     const int p = params_[i];
     if (!privateMarker_) continue;  // ANSI modes (insert, LNM) are not supported
     switch (p) {
-      case 1: appCursor_ = set; break;
+      case 1:
+        appCursor_ = set;
+        break;
       case 6:
         originMode_ = set;
         curX_ = 0;
         curY_ = set ? scrollTop_ : 0;
         break;
-      case 7: autoWrap_ = set; break;
+      case 7:
+        autoWrap_ = set;
+        break;
       case 25:
         cursorVisible_ = set;
         markDirty(curY_);
         break;
       case 47:
-      case 1047: setAltScreen(set); break;
+      case 1047:
+        setAltScreen(set);
+        break;
       case 1049:
         if (set) {
           saveCursor();
@@ -268,7 +289,8 @@ void TermScreen::handleMode(bool set) {
           restoreCursor();
         }
         break;
-      default: break;
+      default:
+        break;
     }
   }
 }
@@ -278,10 +300,18 @@ void TermScreen::handleCsi(uint8_t final) {
   const int top = originMode_ ? scrollTop_ : 0;
   const int bottom = originMode_ ? scrollBottom_ : rows_ - 1;
   switch (final) {
-    case 'A': curY_ = std::max(curY_ >= scrollTop_ ? scrollTop_ : 0, curY_ - param(0, 1)); break;
-    case 'B': curY_ = std::min(curY_ <= scrollBottom_ ? scrollBottom_ : rows_ - 1, curY_ + param(0, 1)); break;
-    case 'C': curX_ = std::min(cols_ - 1, curX_ + param(0, 1)); break;
-    case 'D': curX_ = std::max(0, curX_ - param(0, 1)); break;
+    case 'A':
+      curY_ = std::max(curY_ >= scrollTop_ ? scrollTop_ : 0, curY_ - param(0, 1));
+      break;
+    case 'B':
+      curY_ = std::min(curY_ <= scrollBottom_ ? scrollBottom_ : rows_ - 1, curY_ + param(0, 1));
+      break;
+    case 'C':
+      curX_ = std::min(cols_ - 1, curX_ + param(0, 1));
+      break;
+    case 'D':
+      curX_ = std::max(0, curX_ - param(0, 1));
+      break;
     case 'E':
       curX_ = 0;
       curY_ = std::min(rows_ - 1, curY_ + param(0, 1));
@@ -291,8 +321,12 @@ void TermScreen::handleCsi(uint8_t final) {
       curY_ = std::max(0, curY_ - param(0, 1));
       break;
     case 'G':
-    case '`': curX_ = std::clamp(param(0, 1) - 1, 0, cols_ - 1); break;
-    case 'd': curY_ = std::clamp(top + param(0, 1) - 1, top, bottom); break;
+    case '`':
+      curX_ = std::clamp(param(0, 1) - 1, 0, cols_ - 1);
+      break;
+    case 'd':
+      curY_ = std::clamp(top + param(0, 1) - 1, top, bottom);
+      break;
     case 'H':
     case 'f':
       curY_ = std::clamp(top + param(0, 1) - 1, top, bottom);
@@ -335,7 +369,9 @@ void TermScreen::handleCsi(uint8_t final) {
       scrollbackMax_ = keep;
       break;
     }
-    case 'T': scrollDown(scrollTop_, scrollBottom_, param(0, 1)); break;
+    case 'T':
+      scrollDown(scrollTop_, scrollBottom_, param(0, 1));
+      break;
     case 'P': {
       auto& s = screen();
       const int n = std::min(param(0, 1), cols_ - curX_);
@@ -359,7 +395,9 @@ void TermScreen::handleCsi(uint8_t final) {
       clearRange(rowStart + curX_, rowStart + std::min(cols_, curX_ + param(0, 1)));
       break;
     }
-    case 'm': handleSgr(); break;
+    case 'm':
+      handleSgr();
+      break;
     case 'r': {
       const int t = param(0, 1) - 1;
       const int b = param(1, rows_) - 1;
@@ -371,10 +409,18 @@ void TermScreen::handleCsi(uint8_t final) {
       }
       break;
     }
-    case 's': saveCursor(); break;
-    case 'u': restoreCursor(); break;
-    case 'h': handleMode(true); break;
-    case 'l': handleMode(false); break;
+    case 's':
+      saveCursor();
+      break;
+    case 'u':
+      restoreCursor();
+      break;
+    case 'h':
+      handleMode(true);
+      break;
+    case 'l':
+      handleMode(false);
+      break;
     case 'g':
       if (param(0, 0) == 3) std::fill(tabs_.begin(), tabs_.end(), false);
       if (param(0, 0) == 0) tabs_[static_cast<size_t>(curX_)] = false;
@@ -391,7 +437,8 @@ void TermScreen::handleCsi(uint8_t final) {
     case 'c':
       if (reply_ && param(0, 0) == 0) reply_(otherMarker_ ? "\x1b[>0;0;0c" : "\x1b[?1;2c");
       break;
-    default: break;
+    default:
+      break;
   }
   if (final != 'm' && final != 'n' && final != 'c' && final != 'h' && final != 'l') wrapPending_ = false;
   clampCursor();
@@ -407,22 +454,39 @@ void TermScreen::handleEsc(uint8_t b) {
       privateMarker_ = false;
       otherMarker_ = false;
       break;
-    case ']': state_ = State::Osc; break;
+    case ']':
+      state_ = State::Osc;
+      break;
     case '(':
     case ')':
     case '*':
-    case '+': state_ = State::Charset; break;
-    case '7': saveCursor(); break;
-    case '8': restoreCursor(); break;
-    case 'D': lineFeed(); break;
+    case '+':
+      state_ = State::Charset;
+      break;
+    case '7':
+      saveCursor();
+      break;
+    case '8':
+      restoreCursor();
+      break;
+    case 'D':
+      lineFeed();
+      break;
     case 'E':
       curX_ = 0;
       lineFeed();
       break;
-    case 'M': reverseIndex(); break;
-    case 'H': tabs_[static_cast<size_t>(curX_)] = true; break;
-    case 'c': reset(); break;
-    default: break;  // ESC = / ESC > keypad modes and others are ignored
+    case 'M':
+      reverseIndex();
+      break;
+    case 'H':
+      tabs_[static_cast<size_t>(curX_)] = true;
+      break;
+    case 'c':
+      reset();
+      break;
+    default:
+      break;  // ESC = / ESC > keypad modes and others are ignored
   }
 }
 
@@ -440,7 +504,9 @@ void TermScreen::write(const uint8_t* data, size_t len) {
           break;
         case '\n':
         case 0x0B:
-        case 0x0C: lineFeed(); break;
+        case 0x0C:
+          lineFeed();
+          break;
         case 0x08:
           if (curX_ > 0) curX_--;
           wrapPending_ = false;
@@ -453,8 +519,11 @@ void TermScreen::write(const uint8_t* data, size_t len) {
           break;
         }
         case 0x18:
-        case 0x1A: state_ = State::Ground; break;  // CAN/SUB abort a sequence
-        default: break;                            // BEL, SO/SI and the rest
+        case 0x1A:
+          state_ = State::Ground;
+          break;  // CAN/SUB abort a sequence
+        default:
+          break;  // BEL, SO/SI and the rest
       }
       continue;
     }

@@ -5,10 +5,9 @@
 #include <Arduino.h>
 #include <KnownHosts.h>
 #include <Logging.h>
-#include <libssh/libssh.h>
-
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
+#include <libssh/libssh.h>
 
 #include "SshKeyStore.h"
 

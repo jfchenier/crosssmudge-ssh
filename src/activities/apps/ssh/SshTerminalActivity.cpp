@@ -151,10 +151,18 @@ void SshTerminalActivity::layoutTerminal() {
 
 void SshTerminalActivity::loop() {
   switch (mode_) {
-    case Mode::List: loopList(); break;
-    case Mode::ShowKey: loopShowKey(); break;
-    case Mode::Password: loopPassword(); break;
-    case Mode::Terminal: loopTerminal(); break;
+    case Mode::List:
+      loopList();
+      break;
+    case Mode::ShowKey:
+      loopShowKey();
+      break;
+    case Mode::Password:
+      loopPassword();
+      break;
+    case Mode::Terminal:
+      loopTerminal();
+      break;
   }
 }
 
@@ -386,10 +394,18 @@ void SshTerminalActivity::loopTerminal() {
 
 void SshTerminalActivity::render(RenderLock&&) {
   switch (mode_) {
-    case Mode::List: renderList(); break;
-    case Mode::ShowKey: renderShowKey(); break;
-    case Mode::Password: renderPassword(); break;
-    case Mode::Terminal: renderTerminal(); break;
+    case Mode::List:
+      renderList();
+      break;
+    case Mode::ShowKey:
+      renderShowKey();
+      break;
+    case Mode::Password:
+      renderPassword();
+      break;
+    case Mode::Terminal:
+      renderTerminal();
+      break;
   }
 }
 
@@ -504,8 +520,8 @@ void SshTerminalActivity::renderTerminal() {
     std::lock_guard<std::mutex> lock(screenMutex_);
     if (screen_) {
       const bool live = screen_->viewOffset() == 0;
-      const bool showCursor = live && screen_->cursorVisible() && backend_ &&
-                              backend_->state() == TermBackend::State::Open;
+      const bool showCursor =
+          live && screen_->cursorVisible() && backend_ && backend_->state() == TermBackend::State::Open;
       char utf8[5];
       for (int row = 0; row < screen_->rows(); row++) {
         const int y = originY_ + row * cellH_;
@@ -521,7 +537,8 @@ void SshTerminalActivity::renderTerminal() {
             const int gw = renderer.getTextWidth(fontId_, utf8, style);
             renderer.drawText(fontId_, x + (cellW_ - gw) / 2, y, utf8, !inverse, style);
           }
-          if (c.attr & term::ATTR_UNDERLINE) renderer.drawLine(x, y + cellH_ - 2, x + cellW_ - 1, y + cellH_ - 2, !inverse);
+          if (c.attr & term::ATTR_UNDERLINE)
+            renderer.drawLine(x, y + cellH_ - 2, x + cellW_ - 1, y + cellH_ - 2, !inverse);
         }
       }
       screen_->clearDirty();

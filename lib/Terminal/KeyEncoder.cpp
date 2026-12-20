@@ -59,53 +59,88 @@ std::string encodeKey(const keyinput::KeyEvent& ev, bool appCursor) {
         switch (cp) {
           case ' ':
           case '@':
-          case '2': return altPrefix + std::string(1, '\0');
+          case '2':
+            return altPrefix + std::string(1, '\0');
           case '[':
-          case '3': return altPrefix + "\x1b";
+          case '3':
+            return altPrefix + "\x1b";
           case '\\':
-          case '4': return altPrefix + "\x1c";
+          case '4':
+            return altPrefix + "\x1c";
           case ']':
-          case '5': return altPrefix + "\x1d";
+          case '5':
+            return altPrefix + "\x1d";
           case '^':
-          case '6': return altPrefix + "\x1e";
+          case '6':
+            return altPrefix + "\x1e";
           case '_':
           case '-':
-          case '7': return altPrefix + "\x1f";
+          case '7':
+            return altPrefix + "\x1f";
           case '?':
-          case '8': return altPrefix + "\x7f";
-          default: break;
+          case '8':
+            return altPrefix + "\x7f";
+          default:
+            break;
         }
       }
       char utf8[5];
       return altPrefix + std::string(utf8, static_cast<size_t>(keyinput::encodeUtf8(cp, utf8)));
     }
-    case Key::Enter: return altPrefix + "\r";
-    case Key::Backspace: return altPrefix + (ctrl ? "\x08" : "\x7f");
-    case Key::Tab: return (mods & keyinput::MOD_SHIFT) ? "\x1b[Z" : altPrefix + "\t";
-    case Key::Escape: return altPrefix + "\x1b";
-    case Key::Up: return csiLetter('A', mods, appCursor);
-    case Key::Down: return csiLetter('B', mods, appCursor);
-    case Key::Right: return csiLetter('C', mods, appCursor);
-    case Key::Left: return csiLetter('D', mods, appCursor);
-    case Key::Home: return csiLetter('H', mods, appCursor);
-    case Key::End: return csiLetter('F', mods, appCursor);
-    case Key::Insert: return csiTilde(2, mods);
-    case Key::Delete: return csiTilde(3, mods);
-    case Key::PageUp: return csiTilde(5, mods);
-    case Key::PageDown: return csiTilde(6, mods);
-    case Key::F1: return ss3('P', mods);
-    case Key::F2: return ss3('Q', mods);
-    case Key::F3: return ss3('R', mods);
-    case Key::F4: return ss3('S', mods);
-    case Key::F5: return csiTilde(15, mods);
-    case Key::F6: return csiTilde(17, mods);
-    case Key::F7: return csiTilde(18, mods);
-    case Key::F8: return csiTilde(19, mods);
-    case Key::F9: return csiTilde(20, mods);
-    case Key::F10: return csiTilde(21, mods);
-    case Key::F11: return csiTilde(23, mods);
-    case Key::F12: return csiTilde(24, mods);
-    case Key::None: break;
+    case Key::Enter:
+      return altPrefix + "\r";
+    case Key::Backspace:
+      return altPrefix + (ctrl ? "\x08" : "\x7f");
+    case Key::Tab:
+      return (mods & keyinput::MOD_SHIFT) ? "\x1b[Z" : altPrefix + "\t";
+    case Key::Escape:
+      return altPrefix + "\x1b";
+    case Key::Up:
+      return csiLetter('A', mods, appCursor);
+    case Key::Down:
+      return csiLetter('B', mods, appCursor);
+    case Key::Right:
+      return csiLetter('C', mods, appCursor);
+    case Key::Left:
+      return csiLetter('D', mods, appCursor);
+    case Key::Home:
+      return csiLetter('H', mods, appCursor);
+    case Key::End:
+      return csiLetter('F', mods, appCursor);
+    case Key::Insert:
+      return csiTilde(2, mods);
+    case Key::Delete:
+      return csiTilde(3, mods);
+    case Key::PageUp:
+      return csiTilde(5, mods);
+    case Key::PageDown:
+      return csiTilde(6, mods);
+    case Key::F1:
+      return ss3('P', mods);
+    case Key::F2:
+      return ss3('Q', mods);
+    case Key::F3:
+      return ss3('R', mods);
+    case Key::F4:
+      return ss3('S', mods);
+    case Key::F5:
+      return csiTilde(15, mods);
+    case Key::F6:
+      return csiTilde(17, mods);
+    case Key::F7:
+      return csiTilde(18, mods);
+    case Key::F8:
+      return csiTilde(19, mods);
+    case Key::F9:
+      return csiTilde(20, mods);
+    case Key::F10:
+      return csiTilde(21, mods);
+    case Key::F11:
+      return csiTilde(23, mods);
+    case Key::F12:
+      return csiTilde(24, mods);
+    case Key::None:
+      break;
   }
   return {};
 }
