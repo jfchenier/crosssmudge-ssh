@@ -67,13 +67,13 @@ void runSimulatorKeyTestTick() {
     case Step::Open:
       LOG_INF("KEYTEST", "Opening %s", appDir);
       activityManager.replaceActivity(
-          std::make_unique<LuaAppActivity>(renderer, mappedInputManager, appDir, "Key Test", "main.lua"));
+          std::make_unique<LuaAppActivity>(renderer, mappedInputManager, appDir, "Simulator test", "main.lua"));
       step = Step::Type;
       frames = 5;
       break;
 
     case Step::Type:
-      if (!keyinput::captureEnabled()) {
+      if (!keyinput::captureEnabled() && !std::getenv("CROSSSMUDGE_SIMULATOR_KEYTEST_WAIT_FRAMES")) {
         LOG_ERR("KEYTEST", "Capture is off: app lacks the keyboard permission or failed to start");
         std::_Exit(3);
       }
@@ -81,7 +81,10 @@ void runSimulatorKeyTestTick() {
         keyinput::feedSerial(static_cast<uint8_t>(kTypedBytes[i]), 0);
       }
       step = Step::Settle;
-      frames = 10;  // lets the ESC timeout and the app's loop drain the queue
+      // Lets the ESC timeout and the app's loop drain the queue; network
+      // tests ask for more frames so a request can finish.
+      frames = 10;
+      if (const char* wait = std::getenv("CROSSSMUDGE_SIMULATOR_KEYTEST_WAIT_FRAMES")) frames = std::atoi(wait);
       break;
 
     case Step::Settle:

@@ -9,6 +9,9 @@
 #include "MappedInputManager.h"
 #include "activities/Activity.h"
 #include "activities/apps/lua/LuaRunner.h"
+#include "activities/network/WifiSelectionActivity.h"
+#include "network/AppHttpClient.h"
+#include "network/WifiUtils.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 
@@ -117,6 +120,31 @@ class LuaAppActivity : public Activity {
       buttonHandled = true;
     }
 
+    {
+      uint32_t requestId = 0;
+      AppHttp::Response response;
+      if (AppHttp::takeResult(requestId, response)) {
+        std::lock_guard<std::mutex> lock(luaMutex_);
+        runner_->onHttpResult(requestId, response.ok, response.status, response.body, response.truncated,
+                              response.error);
+        buttonHandled = true;
+      }
+    }
+
+    if (runner_->checkAndClearWifiConnectRequested()) {
+      usedWifi_ = true;
+      startActivityForResult(std::make_unique<WifiSelectionActivity>(renderer, mappedInput),
+                             [this](const ActivityResult&) {
+                               if (!runner_) return;
+                               {
+                                 std::lock_guard<std::mutex> lock(luaMutex_);
+                                 runner_->onWifi(hasActiveStationWifiConnection());
+                               }
+                               requestUpdate();
+                             });
+      return;
+    }
+
     if (keyinput::captureEnabled()) {
       // Bounded so a flood of pasted text cannot starve rendering.
       keyinput::KeyEvent ev;
@@ -188,6 +216,15 @@ class LuaAppActivity : public Activity {
 
   void onExit() override {
     keyinput::setCaptureEnabled(false);
+#if !defined(SIMULATOR)
+    // Wi-Fi is brought up for the app and released when it exits, as the
+    // App Store does, to protect battery life.
+    if (usedWifi_ && WiFi.getMode() != WIFI_MODE_NULL) {
+      WiFi.disconnect(false);
+      delay(30);
+      WiFi.mode(WIFI_OFF);
+    }
+#endif
     {
       std::lock_guard<std::mutex> lock(luaMutex_);
       if (runner_) {
@@ -202,6 +239,7 @@ class LuaAppActivity : public Activity {
 
  private:
   static constexpr int kMaxKeysPerLoop = 32;
+  bool usedWifi_ = false;
 
   std::string appDir_;
   std::string appName_;
