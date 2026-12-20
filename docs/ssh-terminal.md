@@ -48,10 +48,34 @@ sent as xterm sequences.
 | Left | Full refresh, clears ghosting |
 | Right, twice | Disconnect |
 
+## Nerd Font
+
+The terminal uses a monospace Nerd Font from the SD card when it finds
+`/.crosssmudge/fonts/terminal.cpfont`, so prompts like Starship, Powerlevel10k
+or oh-my-posh show their icons, Powerline arrows, box drawing and braille
+graphs. Without the file it falls back to the built-in font.
+
+Build the file with:
+
+```sh
+pip install -r lib/EpdFont/scripts/requirements.txt
+scripts/build-terminal-font.sh            # JetBrains Mono Nerd Font, size 8
+scripts/build-terminal-font.sh out Hack 8 # any Nerd Fonts release name
+```
+
+Copy `build/terminal-font/terminal.cpfont` to `/.crosssmudge/fonts/` on the SD
+card (USB, the web file manager or the serial transfer). Size 8 gives 10 px
+cells, which is 80×20 in landscape; size 9 gives about 71 columns. The font
+keeps its own licence (OFL-1.1 for JetBrains Mono), copied next to it.
+
+Icons are one cell wide (the "Mono" build of each Nerd Font). Emoji and CJK
+wide characters are not supported.
+
 ## Limits
 
-- 80×22 characters in landscape with the small UI font. The firmware has no
-  monospace font yet, so wide glyphs (M, W, @) overlap slightly.
+- 80×20 characters in landscape with the Nerd Font, 80×22 with the built-in
+  font. The built-in font is not monospace, so wide glyphs (M, W, @) overlap
+  slightly.
 - No colours. Bold, underline and inverse are shown.
 - The screen updates at most about 8 times a second and does a full refresh
   every 40 updates.
