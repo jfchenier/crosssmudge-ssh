@@ -60,7 +60,7 @@ bool SshBackend::takeKnownHostsChange(std::string& text) {
 }
 
 SshBackend::~SshBackend() {
-  stop();
+  SshBackend::stop();  // qualified: no virtual dispatch from a destructor
   // The task holds `this`; wait for it to unwind before the object goes.
   for (int i = 0; i < 500 && taskRunning_.load(); i++) delay(10);
 }
