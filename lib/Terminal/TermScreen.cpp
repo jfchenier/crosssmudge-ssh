@@ -1,0 +1,547 @@
+#include "TermScreen.h"
+
+#include <algorithm>
+#include <cstdio>
+
+namespace term {
+
+namespace {
+
+const Cell kBlank{};
+
+void appendUtf8(std::string& out, uint32_t cp) {
+  if (cp < 0x80) {
+    out += static_cast<char>(cp);
+  } else if (cp < 0x800) {
+    out += static_cast<char>(0xC0 | (cp >> 6));
+    out += static_cast<char>(0x80 | (cp & 0x3F));
+  } else if (cp < 0x10000) {
+    out += static_cast<char>(0xE0 | (cp >> 12));
+    out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
+    out += static_cast<char>(0x80 | (cp & 0x3F));
+  } else {
+    out += static_cast<char>(0xF0 | (cp >> 18));
+    out += static_cast<char>(0x80 | ((cp >> 12) & 0x3F));
+    out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
+    out += static_cast<char>(0x80 | (cp & 0x3F));
+  }
+}
+
+}  // namespace
+
+TermScreen::TermScreen(int cols, int rows, int scrollbackLines)
+    : cols_(std::max(1, cols)), rows_(std::max(1, rows)), scrollbackMax_(std::max(0, scrollbackLines)) {
+  reset();
+}
+
+void TermScreen::reset() {
+  main_.assign(static_cast<size_t>(cols_ * rows_), kBlank);
+  alt_.assign(static_cast<size_t>(cols_ * rows_), kBlank);
+  altActive_ = false;
+  scrollback_.clear();
+  viewOffset_ = 0;
+  dirty_.assign(static_cast<size_t>(rows_), true);
+  curX_ = curY_ = 0;
+  wrapPending_ = false;
+  attr_ = ATTR_NONE;
+  scrollTop_ = 0;
+  scrollBottom_ = rows_ - 1;
+  autoWrap_ = true;
+  originMode_ = false;
+  cursorVisible_ = true;
+  appCursor_ = false;
+  tabs_.assign(static_cast<size_t>(cols_), false);
+  for (int i = 8; i < cols_; i += 8) tabs_[i] = true;
+  saved_ = Saved{};
+  state_ = State::Ground;
+  paramCount_ = 0;
+}
+
+void TermScreen::resize(int cols, int rows) {
+  cols = std::max(1, cols);
+  rows = std::max(1, rows);
+  if (cols == cols_ && rows == rows_) return;
+  auto remap = [&](const std::vector<Cell>& old) {
+    std::vector<Cell> next(static_cast<size_t>(cols * rows), kBlank);
+    // Keep the bottom of the old screen, where the cursor usually is.
+    const int shift = std::max(0, curY_ - (rows - 1));
+    for (int y = 0; y < rows && y + shift < rows_; y++) {
+      for (int x = 0; x < cols && x < cols_; x++) next[y * cols + x] = old[(y + shift) * cols_ + x];
+    }
+    return next;
+  };
+  main_ = remap(main_);
+  alt_ = remap(alt_);
+  curY_ = std::min(curY_, rows - 1);
+  cols_ = cols;
+  rows_ = rows;
+  curX_ = std::min(curX_, cols_ - 1);
+  scrollTop_ = 0;
+  scrollBottom_ = rows_ - 1;
+  tabs_.assign(static_cast<size_t>(cols_), false);
+  for (int i = 8; i < cols_; i += 8) tabs_[i] = true;
+  dirty_.assign(static_cast<size_t>(rows_), true);
+  wrapPending_ = false;
+}
+
+const Cell& TermScreen::viewCell(int col, int row) const {
+  if (viewOffset_ == 0) return cell(col, row);
+  const int line = static_cast<int>(scrollback_.size()) - viewOffset_ + row;
+  if (line < static_cast<int>(scrollback_.size())) {
+    const auto& l = scrollback_[static_cast<size_t>(line)];
+    return col < static_cast<int>(l.size()) ? l[static_cast<size_t>(col)] : kBlank;
+  }
+  return cell(col, line - static_cast<int>(scrollback_.size()));
+}
+
+std::string TermScreen::rowText(int row) const {
+  std::string out;
+  int last = cols_ - 1;
+  while (last >= 0 && cell(last, row).ch == ' ') last--;
+  for (int x = 0; x <= last; x++) appendUtf8(out, cell(x, row).ch);
+  return out;
+}
+
+void TermScreen::scrollView(int lines) {
+  const int next = std::clamp(viewOffset_ + lines, 0, static_cast<int>(scrollback_.size()));
+  if (next != viewOffset_) {
+    viewOffset_ = next;
+    markAllDirty();
+  }
+}
+
+void TermScreen::resetView() { scrollView(-viewOffset_); }
+
+bool TermScreen::anyDirty() const { return std::find(dirty_.begin(), dirty_.end(), true) != dirty_.end(); }
+
+void TermScreen::clearDirty() { std::fill(dirty_.begin(), dirty_.end(), false); }
+
+void TermScreen::markDirty(int row) {
+  if (row >= 0 && row < rows_) dirty_[static_cast<size_t>(row)] = true;
+}
+
+void TermScreen::markAllDirty() { std::fill(dirty_.begin(), dirty_.end(), true); }
+
+void TermScreen::clampCursor() {
+  curX_ = std::clamp(curX_, 0, cols_ - 1);
+  curY_ = std::clamp(curY_, 0, rows_ - 1);
+}
+
+void TermScreen::clearRange(int from, int to) {
+  auto& s = screen();
+  from = std::max(0, from);
+  to = std::min(to, cols_ * rows_);
+  for (int i = from; i < to; i++) s[static_cast<size_t>(i)] = Cell{' ', static_cast<uint8_t>(attr_ & ATTR_INVERSE)};
+  for (int r = from / cols_; r <= (to - 1) / cols_ && r < rows_; r++) markDirty(r);
+}
+
+void TermScreen::scrollUp(int top, int bottom, int n) {
+  auto& s = screen();
+  n = std::min(n, bottom - top + 1);
+  for (int i = 0; i < n; i++) {
+    if (!altActive_ && top == 0 && scrollbackMax_ > 0) {
+      scrollback_.emplace_back(s.begin(), s.begin() + cols_);
+      if (static_cast<int>(scrollback_.size()) > scrollbackMax_) scrollback_.erase(scrollback_.begin());
+      // Keep a scrolled-back view pinned to the same history lines.
+      if (viewOffset_ > 0) viewOffset_ = std::min(viewOffset_ + 1, static_cast<int>(scrollback_.size()));
+    }
+  }
+  std::move(s.begin() + (top + n) * cols_, s.begin() + (bottom + 1) * cols_, s.begin() + top * cols_);
+  std::fill(s.begin() + (bottom + 1 - n) * cols_, s.begin() + (bottom + 1) * cols_, kBlank);
+  for (int r = top; r <= bottom; r++) markDirty(r);
+}
+
+void TermScreen::scrollDown(int top, int bottom, int n) {
+  auto& s = screen();
+  n = std::min(n, bottom - top + 1);
+  std::move_backward(s.begin() + top * cols_, s.begin() + (bottom + 1 - n) * cols_, s.begin() + (bottom + 1) * cols_);
+  std::fill(s.begin() + top * cols_, s.begin() + (top + n) * cols_, kBlank);
+  for (int r = top; r <= bottom; r++) markDirty(r);
+}
+
+void TermScreen::lineFeed() {
+  wrapPending_ = false;
+  if (curY_ == scrollBottom_) {
+    scrollUp(scrollTop_, scrollBottom_, 1);
+  } else if (curY_ < rows_ - 1) {
+    curY_++;
+  }
+}
+
+void TermScreen::reverseIndex() {
+  wrapPending_ = false;
+  if (curY_ == scrollTop_) {
+    scrollDown(scrollTop_, scrollBottom_, 1);
+  } else if (curY_ > 0) {
+    curY_--;
+  }
+}
+
+void TermScreen::putChar(uint32_t cp) {
+  if (wrapPending_ && autoWrap_) {
+    curX_ = 0;
+    lineFeed();
+  }
+  wrapPending_ = false;
+  screen()[static_cast<size_t>(curY_ * cols_ + curX_)] = Cell{cp, attr_};
+  markDirty(curY_);
+  if (curX_ == cols_ - 1) {
+    if (autoWrap_) wrapPending_ = true;
+  } else {
+    curX_++;
+  }
+}
+
+int TermScreen::param(int i, int def) const {
+  if (i >= paramCount_ || params_[i] == 0) return def;
+  return params_[i];
+}
+
+void TermScreen::saveCursor() { saved_ = Saved{curX_, curY_, attr_, originMode_}; }
+
+void TermScreen::restoreCursor() {
+  curX_ = saved_.x;
+  curY_ = saved_.y;
+  attr_ = saved_.attr;
+  originMode_ = saved_.originMode;
+  wrapPending_ = false;
+  clampCursor();
+}
+
+void TermScreen::setAltScreen(bool on) {
+  if (on == altActive_) return;
+  altActive_ = on;
+  if (on) std::fill(alt_.begin(), alt_.end(), kBlank);
+  viewOffset_ = 0;
+  markAllDirty();
+}
+
+void TermScreen::handleSgr() {
+  if (paramCount_ == 0) {
+    attr_ = ATTR_NONE;
+    return;
+  }
+  for (int i = 0; i < paramCount_; i++) {
+    const int p = params_[i];
+    switch (p) {
+      case 0: attr_ = ATTR_NONE; break;
+      case 1: attr_ |= ATTR_BOLD; break;
+      case 4: attr_ |= ATTR_UNDERLINE; break;
+      case 7: attr_ |= ATTR_INVERSE; break;
+      case 22: attr_ &= static_cast<uint8_t>(~ATTR_BOLD); break;
+      case 24: attr_ &= static_cast<uint8_t>(~ATTR_UNDERLINE); break;
+      case 27: attr_ &= static_cast<uint8_t>(~ATTR_INVERSE); break;
+      case 38:
+      case 48:
+        // Extended colour: skip "5;n" or "2;r;g;b".
+        if (i + 1 < paramCount_) i += params_[i + 1] == 5 ? 2 : (params_[i + 1] == 2 ? 4 : 0);
+        break;
+      default: break;  // colours are ignored on a 1-bit screen
+    }
+  }
+}
+
+void TermScreen::handleMode(bool set) {
+  for (int i = 0; i < std::max(1, paramCount_); i++) {
+    const int p = params_[i];
+    if (!privateMarker_) continue;  // ANSI modes (insert, LNM) are not supported
+    switch (p) {
+      case 1: appCursor_ = set; break;
+      case 6:
+        originMode_ = set;
+        curX_ = 0;
+        curY_ = set ? scrollTop_ : 0;
+        break;
+      case 7: autoWrap_ = set; break;
+      case 25:
+        cursorVisible_ = set;
+        markDirty(curY_);
+        break;
+      case 47:
+      case 1047: setAltScreen(set); break;
+      case 1049:
+        if (set) {
+          saveCursor();
+          setAltScreen(true);
+        } else {
+          setAltScreen(false);
+          restoreCursor();
+        }
+        break;
+      default: break;
+    }
+  }
+}
+
+void TermScreen::handleCsi(uint8_t final) {
+  if (otherMarker_ && final != 'c') return;
+  const int top = originMode_ ? scrollTop_ : 0;
+  const int bottom = originMode_ ? scrollBottom_ : rows_ - 1;
+  switch (final) {
+    case 'A': curY_ = std::max(curY_ >= scrollTop_ ? scrollTop_ : 0, curY_ - param(0, 1)); break;
+    case 'B': curY_ = std::min(curY_ <= scrollBottom_ ? scrollBottom_ : rows_ - 1, curY_ + param(0, 1)); break;
+    case 'C': curX_ = std::min(cols_ - 1, curX_ + param(0, 1)); break;
+    case 'D': curX_ = std::max(0, curX_ - param(0, 1)); break;
+    case 'E':
+      curX_ = 0;
+      curY_ = std::min(rows_ - 1, curY_ + param(0, 1));
+      break;
+    case 'F':
+      curX_ = 0;
+      curY_ = std::max(0, curY_ - param(0, 1));
+      break;
+    case 'G':
+    case '`': curX_ = std::clamp(param(0, 1) - 1, 0, cols_ - 1); break;
+    case 'd': curY_ = std::clamp(top + param(0, 1) - 1, top, bottom); break;
+    case 'H':
+    case 'f':
+      curY_ = std::clamp(top + param(0, 1) - 1, top, bottom);
+      curX_ = std::clamp(param(1, 1) - 1, 0, cols_ - 1);
+      break;
+    case 'J': {
+      const int mode = param(0, 0);
+      const int here = curY_ * cols_ + curX_;
+      if (mode == 0) clearRange(here, cols_ * rows_);
+      if (mode == 1) clearRange(0, here + 1);
+      if (mode == 2 || mode == 3) clearRange(0, cols_ * rows_);
+      break;
+    }
+    case 'K': {
+      const int mode = param(0, 0);
+      const int rowStart = curY_ * cols_;
+      if (mode == 0) clearRange(rowStart + curX_, rowStart + cols_);
+      if (mode == 1) clearRange(rowStart, rowStart + curX_ + 1);
+      if (mode == 2) clearRange(rowStart, rowStart + cols_);
+      break;
+    }
+    case 'L':
+      if (curY_ >= scrollTop_ && curY_ <= scrollBottom_) scrollDown(curY_, scrollBottom_, param(0, 1));
+      curX_ = 0;
+      break;
+    case 'M':
+      if (curY_ >= scrollTop_ && curY_ <= scrollBottom_) {
+        // Deleting lines inside a region must not feed scrollback.
+        const int keep = scrollbackMax_;
+        scrollbackMax_ = 0;
+        scrollUp(curY_, scrollBottom_, param(0, 1));
+        scrollbackMax_ = keep;
+      }
+      curX_ = 0;
+      break;
+    case 'S': {
+      const int keep = scrollbackMax_;
+      scrollbackMax_ = 0;
+      scrollUp(scrollTop_, scrollBottom_, param(0, 1));
+      scrollbackMax_ = keep;
+      break;
+    }
+    case 'T': scrollDown(scrollTop_, scrollBottom_, param(0, 1)); break;
+    case 'P': {
+      auto& s = screen();
+      const int n = std::min(param(0, 1), cols_ - curX_);
+      auto rowBegin = s.begin() + curY_ * cols_;
+      std::move(rowBegin + curX_ + n, rowBegin + cols_, rowBegin + curX_);
+      std::fill(rowBegin + cols_ - n, rowBegin + cols_, kBlank);
+      markDirty(curY_);
+      break;
+    }
+    case '@': {
+      auto& s = screen();
+      const int n = std::min(param(0, 1), cols_ - curX_);
+      auto rowBegin = s.begin() + curY_ * cols_;
+      std::move_backward(rowBegin + curX_, rowBegin + cols_ - n, rowBegin + cols_);
+      std::fill(rowBegin + curX_, rowBegin + curX_ + n, kBlank);
+      markDirty(curY_);
+      break;
+    }
+    case 'X': {
+      const int rowStart = curY_ * cols_;
+      clearRange(rowStart + curX_, rowStart + std::min(cols_, curX_ + param(0, 1)));
+      break;
+    }
+    case 'm': handleSgr(); break;
+    case 'r': {
+      const int t = param(0, 1) - 1;
+      const int b = param(1, rows_) - 1;
+      if (t < b && b < rows_) {
+        scrollTop_ = t;
+        scrollBottom_ = b;
+        curX_ = 0;
+        curY_ = originMode_ ? scrollTop_ : 0;
+      }
+      break;
+    }
+    case 's': saveCursor(); break;
+    case 'u': restoreCursor(); break;
+    case 'h': handleMode(true); break;
+    case 'l': handleMode(false); break;
+    case 'g':
+      if (param(0, 0) == 3) std::fill(tabs_.begin(), tabs_.end(), false);
+      if (param(0, 0) == 0) tabs_[static_cast<size_t>(curX_)] = false;
+      break;
+    case 'n':
+      if (reply_ && param(0, 0) == 6) {
+        char buf[24];
+        std::snprintf(buf, sizeof(buf), "\x1b[%d;%dR", curY_ + 1 - (originMode_ ? scrollTop_ : 0), curX_ + 1);
+        reply_(buf);
+      } else if (reply_ && param(0, 0) == 5) {
+        reply_("\x1b[0n");
+      }
+      break;
+    case 'c':
+      if (reply_ && param(0, 0) == 0) reply_(otherMarker_ ? "\x1b[>0;0;0c" : "\x1b[?1;2c");
+      break;
+    default: break;
+  }
+  if (final != 'm' && final != 'n' && final != 'c' && final != 'h' && final != 'l') wrapPending_ = false;
+  clampCursor();
+}
+
+void TermScreen::handleEsc(uint8_t b) {
+  state_ = State::Ground;
+  switch (b) {
+    case '[':
+      state_ = State::Csi;
+      paramCount_ = 0;
+      for (int& p : params_) p = 0;
+      privateMarker_ = false;
+      otherMarker_ = false;
+      break;
+    case ']': state_ = State::Osc; break;
+    case '(':
+    case ')':
+    case '*':
+    case '+': state_ = State::Charset; break;
+    case '7': saveCursor(); break;
+    case '8': restoreCursor(); break;
+    case 'D': lineFeed(); break;
+    case 'E':
+      curX_ = 0;
+      lineFeed();
+      break;
+    case 'M': reverseIndex(); break;
+    case 'H': tabs_[static_cast<size_t>(curX_)] = true; break;
+    case 'c': reset(); break;
+    default: break;  // ESC = / ESC > keypad modes and others are ignored
+  }
+}
+
+void TermScreen::write(const uint8_t* data, size_t len) {
+  const int startRow = curY_;
+  for (size_t i = 0; i < len; i++) {
+    const uint8_t b = data[i];
+
+    // C0 controls act in any state except inside strings.
+    if (state_ != State::Osc && state_ != State::OscEsc && b < 0x20 && b != 0x1B) {
+      switch (b) {
+        case '\r':
+          curX_ = 0;
+          wrapPending_ = false;
+          break;
+        case '\n':
+        case 0x0B:
+        case 0x0C: lineFeed(); break;
+        case 0x08:
+          if (curX_ > 0) curX_--;
+          wrapPending_ = false;
+          break;
+        case '\t': {
+          int x = curX_ + 1;
+          while (x < cols_ - 1 && !tabs_[static_cast<size_t>(x)]) x++;
+          curX_ = std::min(x, cols_ - 1);
+          wrapPending_ = false;
+          break;
+        }
+        case 0x18:
+        case 0x1A: state_ = State::Ground; break;  // CAN/SUB abort a sequence
+        default: break;                            // BEL, SO/SI and the rest
+      }
+      continue;
+    }
+
+    switch (state_) {
+      case State::Ground:
+        if (b == 0x1B) {
+          state_ = State::Esc;
+        } else if (b < 0x80) {
+          if (b != 0x7F) putChar(b);
+        } else if ((b & 0xE0) == 0xC0) {
+          utf8Cp_ = b & 0x1F;
+          utf8Remaining_ = 1;
+          state_ = State::Utf8;
+        } else if ((b & 0xF0) == 0xE0) {
+          utf8Cp_ = b & 0x0F;
+          utf8Remaining_ = 2;
+          state_ = State::Utf8;
+        } else if ((b & 0xF8) == 0xF0) {
+          utf8Cp_ = b & 0x07;
+          utf8Remaining_ = 3;
+          state_ = State::Utf8;
+        } else {
+          putChar(0xFFFD);
+        }
+        break;
+
+      case State::Utf8:
+        if ((b & 0xC0) != 0x80) {
+          state_ = State::Ground;
+          putChar(0xFFFD);
+          i--;  // reprocess this byte in Ground
+          break;
+        }
+        utf8Cp_ = (utf8Cp_ << 6) | (b & 0x3F);
+        if (--utf8Remaining_ == 0) {
+          state_ = State::Ground;
+          putChar(utf8Cp_);
+        }
+        break;
+
+      case State::Esc:
+        handleEsc(b);
+        break;
+
+      case State::Csi:
+        if (b >= '0' && b <= '9') {
+          if (paramCount_ == 0) paramCount_ = 1;
+          int& p = params_[paramCount_ - 1];
+          if (p < 10000) p = p * 10 + (b - '0');
+        } else if (b == ';' || b == ':') {
+          if (paramCount_ == 0) paramCount_ = 1;
+          if (paramCount_ < kMaxParams) paramCount_++;
+        } else if (b == '?') {
+          privateMarker_ = true;
+        } else if (b == '>' || b == '=' || b == '<') {
+          otherMarker_ = true;
+        } else if (b >= 0x20 && b <= 0x2F) {
+          // intermediate bytes (e.g. "CSI ! p"): accepted and ignored
+        } else if (b >= 0x40 && b <= 0x7E) {
+          state_ = State::Ground;
+          handleCsi(b);
+        } else if (b == 0x1B) {
+          state_ = State::Esc;
+        } else {
+          state_ = State::Ground;
+        }
+        break;
+
+      case State::Osc:
+        // Window titles and the like: skip to BEL or ESC \.
+        if (b == 0x07) state_ = State::Ground;
+        if (b == 0x1B) state_ = State::OscEsc;
+        break;
+
+      case State::OscEsc:
+        state_ = b == '\\' ? State::Ground : State::Osc;
+        break;
+
+      case State::Charset:
+        state_ = State::Ground;
+        break;
+    }
+  }
+  // The renderer draws the cursor, so both its old and new rows need a redraw.
+  if (curY_ != startRow) markDirty(startRow);
+  markDirty(curY_);
+}
+
+}  // namespace term
