@@ -10,6 +10,7 @@
 #include "activities/Activity.h"
 #include "activities/apps/AppSettingsActivity.h"
 #include "activities/apps/AppStoreActivity.h"
+#include "activities/apps/ssh/SshTerminalActivity.h"
 #include "activities/apps/lua/AppPackage.h"
 #include "activities/apps/lua/LuaAppActivity.h"
 
@@ -179,6 +180,13 @@ class ApplicationsActivity : public Activity {
         return scoreA > scoreB;
       });
     }
+
+#if CROSSSMUDGE_APP_CAP_SSH || defined(SIMULATOR)
+    // Built-in SSH terminal (native code, not a Lua app). The simulator gets
+    // it with a local echo shell in place of SSH.
+    visibleApps.push_back({"SSH Terminal", UIIcon::Applications,
+                           [this]() { return std::make_unique<SshTerminalActivity>(renderer, mappedInput); }});
+#endif
 
     // Always append App Store and App Settings at the bottom
     visibleApps.push_back(

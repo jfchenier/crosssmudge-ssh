@@ -1,0 +1,51 @@
+#pragma once
+
+#if CROSSSMUDGE_APP_CAP_SSH
+
+#include <atomic>
+#include <string>
+
+#include "SshProfile.h"
+#include "TermBackend.h"
+
+// One SSH session on its own task: connect, check the host key against
+// known_hosts (trust on first use, refuse a changed key), log in with the
+// device key and fall back to a password, then shuttle bytes between the
+// shell channel and the terminal.
+class SshBackend : public TermBackend {
+ public:
+  SshBackend(SshProfile profile, std::string password, std::string knownHosts, int cols, int rows);
+  ~SshBackend() override;
+
+  void start() override;
+  void stop() override;
+  void send(const std::string& bytes) override;
+  void resize(int cols, int rows) override;
+
+  // Set once public-key login is refused and no password was given, so the
+  // screen can ask for one and start a new session.
+  bool needsPassword() const { return needsPassword_.load(); }
+  // Returns true once after a new host key was trusted, with the full
+  // known_hosts text for the caller to save to the SD card.
+  bool takeKnownHostsChange(std::string& text);
+
+ private:
+  static void taskEntry(void* arg);
+  void run();
+
+  SshProfile profile_;
+  std::string password_;
+  std::atomic<int> cols_;
+  std::atomic<int> rows_;
+  std::atomic<bool> resizePending_{false};
+  std::atomic<bool> stopRequested_{false};
+  std::atomic<bool> taskRunning_{false};
+  std::atomic<bool> needsPassword_{false};
+  std::string knownHostsText() const;
+
+  std::string tx_;          // guarded by mutex_
+  std::string knownHosts_;  // guarded by mutex_
+  bool knownHostsChanged_ = false;
+};
+
+#endif

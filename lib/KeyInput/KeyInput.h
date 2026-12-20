@@ -25,6 +25,9 @@ bool captureEnabled();
 // Deliver an event from a source. Dropped when capture is off.
 void post(const KeyEvent& ev);
 bool poll(KeyEvent& out);
+// False when the queue is nearly full. Byte sources (USB serial) stop
+// reading until the app catches up, so a paste is delayed, not truncated.
+bool hasRoom();
 void clear();
 // True once after any event was accepted; the main loop uses it to keep the
 // device awake while someone is typing.
