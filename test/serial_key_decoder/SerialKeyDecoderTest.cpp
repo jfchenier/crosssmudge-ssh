@@ -43,15 +43,16 @@ TEST(SerialKeyDecoder, PlainAscii) {
 
 TEST(SerialKeyDecoder, CrLfIsOneEnter) {
   auto out = decode("a\r\nb\rc\n");
-  std::vector<KeyEvent> want = {ev(Key::Char, 0, 'a'), ev(Key::Enter), ev(Key::Char, 0, 'b'), ev(Key::Enter),
-                                ev(Key::Char, 0, 'c'), ev(Key::Enter)};
+  std::vector<KeyEvent> want = {ev(Key::Char, 0, 'a'), ev(Key::Enter),        ev(Key::Char, 0, 'b'),
+                                ev(Key::Enter),        ev(Key::Char, 0, 'c'), ev(Key::Enter)};
   EXPECT_EQ(out, want);
 }
 
 TEST(SerialKeyDecoder, ControlKeys) {
   auto out = decode(std::string("\x03\x04\t\x7f\x08\x1c", 6));
-  std::vector<KeyEvent> want = {ev(Key::Char, MOD_CTRL, 'c'), ev(Key::Char, MOD_CTRL, 'd'), ev(Key::Tab),
-                                ev(Key::Backspace),          ev(Key::Backspace),           ev(Key::Char, MOD_CTRL, '\\')};
+  std::vector<KeyEvent> want = {
+      ev(Key::Char, MOD_CTRL, 'c'), ev(Key::Char, MOD_CTRL, 'd'), ev(Key::Tab),
+      ev(Key::Backspace),           ev(Key::Backspace),           ev(Key::Char, MOD_CTRL, '\\')};
   EXPECT_EQ(out, want);
 }
 
@@ -69,7 +70,7 @@ TEST(SerialKeyDecoder, ArrowsCsiAndSs3) {
 
 TEST(SerialKeyDecoder, TildeKeys) {
   auto out = decode("\x1b[1~\x1b[4~\x1b[3~\x1b[5~\x1b[6~\x1b[2~\x1b[15~\x1b[24~");
-  std::vector<KeyEvent> want = {ev(Key::Home),   ev(Key::End),      ev(Key::Delete), ev(Key::PageUp),
+  std::vector<KeyEvent> want = {ev(Key::Home),     ev(Key::End),    ev(Key::Delete), ev(Key::PageUp),
                                 ev(Key::PageDown), ev(Key::Insert), ev(Key::F5),     ev(Key::F12)};
   EXPECT_EQ(out, want);
 }
@@ -88,7 +89,10 @@ TEST(SerialKeyDecoder, XtermModifiers) {
 }
 
 TEST(SerialKeyDecoder, AltLetter) {
-  auto out = decode("\x1b" "b\x1b" "f");
+  auto out = decode(
+      "\x1b"
+      "b\x1b"
+      "f");
   std::vector<KeyEvent> want = {ev(Key::Char, MOD_ALT, 'b'), ev(Key::Char, MOD_ALT, 'f')};
   EXPECT_EQ(out, want);
 }

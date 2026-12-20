@@ -2,8 +2,8 @@
 
 #include <Arduino.h>
 #include <FsHelpers.h>
-#include <KeyInput.h>
 #include <HalStorage.h>
+#include <KeyInput.h>
 #include <Logging.h>
 #include <SdCardFontSystem.h>
 #include <esp_rom_crc.h>

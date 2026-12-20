@@ -4,34 +4,62 @@ namespace keyinput {
 
 const char* keyName(Key key) {
   switch (key) {
-    case Key::Char: return "char";
-    case Key::Enter: return "enter";
-    case Key::Backspace: return "backspace";
-    case Key::Tab: return "tab";
-    case Key::Escape: return "escape";
-    case Key::Up: return "up";
-    case Key::Down: return "down";
-    case Key::Left: return "left";
-    case Key::Right: return "right";
-    case Key::Home: return "home";
-    case Key::End: return "end";
-    case Key::PageUp: return "page_up";
-    case Key::PageDown: return "page_down";
-    case Key::Insert: return "insert";
-    case Key::Delete: return "delete";
-    case Key::F1: return "f1";
-    case Key::F2: return "f2";
-    case Key::F3: return "f3";
-    case Key::F4: return "f4";
-    case Key::F5: return "f5";
-    case Key::F6: return "f6";
-    case Key::F7: return "f7";
-    case Key::F8: return "f8";
-    case Key::F9: return "f9";
-    case Key::F10: return "f10";
-    case Key::F11: return "f11";
-    case Key::F12: return "f12";
-    case Key::None: break;
+    case Key::Char:
+      return "char";
+    case Key::Enter:
+      return "enter";
+    case Key::Backspace:
+      return "backspace";
+    case Key::Tab:
+      return "tab";
+    case Key::Escape:
+      return "escape";
+    case Key::Up:
+      return "up";
+    case Key::Down:
+      return "down";
+    case Key::Left:
+      return "left";
+    case Key::Right:
+      return "right";
+    case Key::Home:
+      return "home";
+    case Key::End:
+      return "end";
+    case Key::PageUp:
+      return "page_up";
+    case Key::PageDown:
+      return "page_down";
+    case Key::Insert:
+      return "insert";
+    case Key::Delete:
+      return "delete";
+    case Key::F1:
+      return "f1";
+    case Key::F2:
+      return "f2";
+    case Key::F3:
+      return "f3";
+    case Key::F4:
+      return "f4";
+    case Key::F5:
+      return "f5";
+    case Key::F6:
+      return "f6";
+    case Key::F7:
+      return "f7";
+    case Key::F8:
+      return "f8";
+    case Key::F9:
+      return "f9";
+    case Key::F10:
+      return "f10";
+    case Key::F11:
+      return "f11";
+    case Key::F12:
+      return "f12";
+    case Key::None:
+      break;
   }
   return "none";
 }
@@ -75,42 +103,72 @@ uint8_t xtermMods(int param) {
 Key tildeKey(int code) {
   switch (code) {
     case 1:
-    case 7: return Key::Home;
-    case 2: return Key::Insert;
-    case 3: return Key::Delete;
+    case 7:
+      return Key::Home;
+    case 2:
+      return Key::Insert;
+    case 3:
+      return Key::Delete;
     case 4:
-    case 8: return Key::End;
-    case 5: return Key::PageUp;
-    case 6: return Key::PageDown;
-    case 11: return Key::F1;
-    case 12: return Key::F2;
-    case 13: return Key::F3;
-    case 14: return Key::F4;
-    case 15: return Key::F5;
-    case 17: return Key::F6;
-    case 18: return Key::F7;
-    case 19: return Key::F8;
-    case 20: return Key::F9;
-    case 21: return Key::F10;
-    case 23: return Key::F11;
-    case 24: return Key::F12;
-    default: return Key::None;
+    case 8:
+      return Key::End;
+    case 5:
+      return Key::PageUp;
+    case 6:
+      return Key::PageDown;
+    case 11:
+      return Key::F1;
+    case 12:
+      return Key::F2;
+    case 13:
+      return Key::F3;
+    case 14:
+      return Key::F4;
+    case 15:
+      return Key::F5;
+    case 17:
+      return Key::F6;
+    case 18:
+      return Key::F7;
+    case 19:
+      return Key::F8;
+    case 20:
+      return Key::F9;
+    case 21:
+      return Key::F10;
+    case 23:
+      return Key::F11;
+    case 24:
+      return Key::F12;
+    default:
+      return Key::None;
   }
 }
 
 Key letterKey(uint8_t final) {
   switch (final) {
-    case 'A': return Key::Up;
-    case 'B': return Key::Down;
-    case 'C': return Key::Right;
-    case 'D': return Key::Left;
-    case 'H': return Key::Home;
-    case 'F': return Key::End;
-    case 'P': return Key::F1;
-    case 'Q': return Key::F2;
-    case 'R': return Key::F3;
-    case 'S': return Key::F4;
-    default: return Key::None;
+    case 'A':
+      return Key::Up;
+    case 'B':
+      return Key::Down;
+    case 'C':
+      return Key::Right;
+    case 'D':
+      return Key::Left;
+    case 'H':
+      return Key::Home;
+    case 'F':
+      return Key::End;
+    case 'P':
+      return Key::F1;
+    case 'Q':
+      return Key::F2;
+    case 'R':
+      return Key::F3;
+    case 'S':
+      return Key::F4;
+    default:
+      return Key::None;
   }
 }
 
