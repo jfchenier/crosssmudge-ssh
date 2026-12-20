@@ -4,6 +4,7 @@
 #include <ArduinoJson.h>
 #include <HalClock.h>
 #include <HalStorage.h>
+#include <KeyInput.h>
 
 #include <chrono>
 #include <cmath>
@@ -155,6 +156,11 @@ bool LuaRunner::init() {
       if (doc["prevent_sleep"].is<bool>() && doc["prevent_sleep"].as<bool>()) {
         preventAutoSleep_.store(true, std::memory_order_relaxed);
       }
+      if (doc["permissions"].is<JsonArrayConst>()) {
+        for (JsonVariantConst perm : doc["permissions"].as<JsonArrayConst>()) {
+          if (perm.is<const char*>()) permissions_.emplace_back(perm.as<const char*>());
+        }
+      }
       if (doc["min_api"].is<int>()) {
         int reqApi = doc["min_api"].as<int>();
         if (reqApi > LUA_API_VERSION) {
@@ -168,10 +174,15 @@ bool LuaRunner::init() {
     }
   }
 
+  if (hasPermission("keyboard")) {
+    registerKeyboardApi();
+  }
+
   return true;
 }
 
 void LuaRunner::shutdown() {
+  keyHandlerRef_ = LUA_NOREF;
   if (L) {
     lua_close(L);
     L = nullptr;
@@ -287,6 +298,111 @@ void LuaRunner::onButton(const char* buttonName, bool isPressed) {
     lua_pop(L, 1);
   }
   lua_gc(L, LUA_GCSTEP, 50);
+}
+
+bool LuaRunner::hasPermission(const char* name) const {
+  for (const auto& p : permissions_) {
+    if (p == name) return true;
+  }
+  return false;
+}
+
+// keyboard.* is only registered for apps whose manifest declares the
+// "keyboard" permission. Events arrive through onKey() from the UI loop.
+void LuaRunner::registerKeyboardApi() {
+  lua_newtable(L);
+  lua_pushcfunction(L, l_keyboardOnKey);
+  lua_setfield(L, -2, "on_key");
+  lua_pushcfunction(L, l_keyboardIsConnected);
+  lua_setfield(L, -2, "is_connected");
+  lua_pushcfunction(L, l_keyboardSources);
+  lua_setfield(L, -2, "sources");
+  lua_pushcfunction(L, l_keyboardLayout);
+  lua_setfield(L, -2, "layout");
+  lua_setglobal(L, "keyboard");
+}
+
+int LuaRunner::l_keyboardOnKey(lua_State* L) {
+  LuaRunner* self = s_activeRunner;
+  if (!self) return 0;
+  if (self->keyHandlerRef_ != LUA_NOREF) {
+    luaL_unref(L, LUA_REGISTRYINDEX, self->keyHandlerRef_);
+    self->keyHandlerRef_ = LUA_NOREF;
+  }
+  if (lua_isnoneornil(L, 1)) return 0;
+  luaL_checktype(L, 1, LUA_TFUNCTION);
+  lua_pushvalue(L, 1);
+  self->keyHandlerRef_ = luaL_ref(L, LUA_REGISTRYINDEX);
+  return 0;
+}
+
+int LuaRunner::l_keyboardIsConnected(lua_State* L) {
+  lua_pushboolean(L, keyinput::connectedSources() != 0);
+  return 1;
+}
+
+int LuaRunner::l_keyboardSources(lua_State* L) {
+  const uint8_t sources = keyinput::connectedSources();
+  lua_newtable(L);
+  lua_pushboolean(L, (sources & keyinput::SOURCE_SERIAL) != 0);
+  lua_setfield(L, -2, "serial");
+  lua_pushboolean(L, (sources & keyinput::SOURCE_BLE) != 0);
+  lua_setfield(L, -2, "ble");
+  return 1;
+}
+
+int LuaRunner::l_keyboardLayout(lua_State* L) {
+  // Serial input arrives already composed by the host terminal; BLE layouts
+  // (US, Canadian French) come with the keyboard service in phase 3.
+  lua_pushstring(L, "us");
+  return 1;
+}
+
+void LuaRunner::onKey(const keyinput::KeyEvent& ev) {
+  if (!L || hasError_) return;
+  s_activeRunner = this;
+  if (keyHandlerRef_ != LUA_NOREF) {
+    lua_rawgeti(L, LUA_REGISTRYINDEX, keyHandlerRef_);
+  } else {
+    lua_getglobal(L, "on_key");
+  }
+  if (!lua_isfunction(L, -1)) {
+    lua_pop(L, 1);
+    return;
+  }
+
+  // {key="char", char="é", ctrl=false, alt=false, shift=false, is_repeat=false, modifiers=0}
+  lua_createtable(L, 0, 7);
+  lua_pushstring(L, keyinput::keyName(ev.key));
+  lua_setfield(L, -2, "key");
+  if (ev.key == keyinput::Key::Char) {
+    char utf8[5];
+    keyinput::encodeUtf8(ev.codepoint, utf8);
+    lua_pushstring(L, utf8);
+  } else if (ev.key == keyinput::Key::Enter) {
+    lua_pushstring(L, "\n");
+  } else if (ev.key == keyinput::Key::Tab) {
+    lua_pushstring(L, "\t");
+  } else {
+    lua_pushstring(L, "");
+  }
+  lua_setfield(L, -2, "char");
+  lua_pushboolean(L, (ev.modifiers & keyinput::MOD_CTRL) != 0);
+  lua_setfield(L, -2, "ctrl");
+  lua_pushboolean(L, (ev.modifiers & keyinput::MOD_ALT) != 0);
+  lua_setfield(L, -2, "alt");
+  lua_pushboolean(L, (ev.modifiers & keyinput::MOD_SHIFT) != 0);
+  lua_setfield(L, -2, "shift");
+  lua_pushinteger(L, ev.modifiers);
+  lua_setfield(L, -2, "modifiers");
+  lua_pushboolean(L, ev.repeat);
+  lua_setfield(L, -2, "is_repeat");
+
+  if (lua_pcall(L, 1, 0, 0) != LUA_OK) {
+    setError(lua_tostring(L, -1));
+    lua_pop(L, 1);
+  }
+  lua_gc(L, LUA_GCSTEP, 10);
 }
 
 void LuaRunner::onTouch(int x, int y, const char* eventType) {
@@ -1980,6 +2096,8 @@ int LuaRunner::l_hasFeature(lua_State* L) {
       strcmp(feat, "set_orientation") == 0 || strcmp(feat, "full_refresh") == 0 || strcmp(feat, "invert") == 0 ||
       strcmp(feat, "touch") == 0 || strcmp(feat, "version") == 0 || strcmp(feat, "button_hints_landscape") == 0) {
     supported = true;
+  } else if (strcmp(feat, "keyboard") == 0) {
+    supported = s_activeRunner && s_activeRunner->hasPermission("keyboard");
   }
   lua_pushboolean(L, supported);
   return 1;
