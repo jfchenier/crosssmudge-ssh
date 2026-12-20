@@ -93,6 +93,8 @@ inline esp_sleep_wakeup_cause_t esp_sleep_get_wakeup_cause() { return ESP_SLEEP_
 #include <nvs.h>
 #endif
 
+#include <KeyInput.h>
+
 #include "AppVersion.h"
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
@@ -137,6 +139,7 @@ inline esp_sleep_wakeup_cause_t esp_sleep_get_wakeup_cause() { return ESP_SLEEP_
 #include <SimulatorLifecycle.h>
 
 #include "simulator/SimulatorHomeKeyInput.h"
+#include "simulator/SimulatorKeyTest.h"
 #include "simulator/SimulatorSmokeTest.h"
 #endif
 #include "util/BatteryDiagnosticLog.h"
@@ -2294,6 +2297,8 @@ void loop() {
     lastMemPrint = millis();
   }
 
+  keyinput::setSourceConnected(keyinput::SOURCE_SERIAL, static_cast<bool>(logSerial));
+  keyinput::tick(millis());
   const auto usbResult = buttonShortcutController.isQuickLocked()
                              ? UsbSerialFileTransfer::ProcessResult::None
                              : UsbSerialFileTransfer::process(activityManager.isHomeActivity());
@@ -2317,7 +2322,7 @@ void loop() {
 #if FREEINK_DEVICE_PICCO
                                  || slideSwitchChanged
 #endif
-                                 || halTiltSensor.hadActivity();
+                                 || halTiltSensor.hadActivity() || keyinput::takeActivity();
   // Match upstream after all input sources have been sampled, before shortcut returns.
   idleDisplayWhileAwake();
 
@@ -2559,6 +2564,7 @@ void loop() {
 
 #ifdef SIMULATOR
   runSimulatorSmokeTestTick();
+  runSimulatorKeyTestTick();
 #endif
 
   const unsigned long loopDuration = millis() - loopStartTime;

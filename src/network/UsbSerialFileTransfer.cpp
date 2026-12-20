@@ -18,6 +18,7 @@ extern GfxRenderer renderer;
 #include <BookKey.h>
 #include <FsHelpers.h>
 #include <HalStorage.h>
+#include <KeyInput.h>
 #include <LibraryBuilder.h>
 #include <Logging.h>
 #include <SdCardFontSystem.h>
@@ -1062,6 +1063,15 @@ ProcessResult process(bool allowed) {
     if (byteValue < 0) break;
 
     const uint8_t byte = static_cast<uint8_t>(byteValue);
+    if (keyinput::captureEnabled()) {
+      // A foreground app is reading the keyboard: serial bytes are typing, not
+      // file-transfer commands. Reset the command parser so a half-matched
+      // magic from before capture started cannot fire later.
+      commandMatchPos = 0;
+      lineBufferPos = 0;
+      keyinput::feedSerial(byte, millis());
+      continue;
+    }
     if (byte == CMD_MAGIC[commandMatchPos]) {
       commandMatchPos++;
       if (commandMatchPos == sizeof(CMD_MAGIC)) {
