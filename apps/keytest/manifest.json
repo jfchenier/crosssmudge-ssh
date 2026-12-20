@@ -1,0 +1,11 @@
+{
+  "id": "keytest",
+  "name": "Key Test",
+  "version": "0.1.0",
+  "author": "jfchenier",
+  "description": "Type over USB serial or a keyboard and see each key event. Test app for the keyboard module.",
+  "entry": "main.lua",
+  "prevent_sleep": true,
+  "min_api": 3,
+  "permissions": ["keyboard"]
+}

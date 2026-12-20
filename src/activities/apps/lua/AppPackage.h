@@ -25,6 +25,17 @@ struct AppPackage {
   uint8_t iconData[128] = {0};
   bool preventSleep = false;
   int minApi = 0;
+  // Capabilities the app declares in manifest.json "permissions", e.g.
+  // ["keyboard", "network"]. Modules for undeclared permissions are not
+  // exposed to the script.
+  std::vector<std::string> permissions;
+
+  bool hasPermission(const char* name) const {
+    for (const auto& p : permissions) {
+      if (p == name) return true;
+    }
+    return false;
+  }
 
   static std::vector<AppPackage> scanApplications() {
     std::vector<AppPackage> apps;
@@ -104,6 +115,11 @@ struct AppPackage {
             if (doc["entry"].is<const char*>()) pkg.entryScript = doc["entry"].as<const char*>();
             if (doc["prevent_sleep"].is<bool>()) pkg.preventSleep = doc["prevent_sleep"].as<bool>();
             if (doc["min_api"].is<int>()) pkg.minApi = doc["min_api"].as<int>();
+            if (doc["permissions"].is<JsonArrayConst>()) {
+              for (JsonVariantConst perm : doc["permissions"].as<JsonArrayConst>()) {
+                if (perm.is<const char*>()) pkg.permissions.emplace_back(perm.as<const char*>());
+              }
+            }
           } else {
             LOG_ERR("APP", "Failed to parse manifest for %s: %s", folderName, err.c_str());
           }

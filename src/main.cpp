@@ -104,10 +104,12 @@ inline esp_sleep_wakeup_cause_t esp_sleep_get_wakeup_cause() { return ESP_SLEEP_
 #include "components/icons/tablerFilledIcons.h"
 #include "fontIds.h"
 #include "network/UsbSerialFileTransfer.h"
+#include <KeyInput.h>
 #ifdef SIMULATOR
 #include <SimulatorLifecycle.h>
 
 #include "simulator/SimulatorHomeKeyInput.h"
+#include "simulator/SimulatorKeyTest.h"
 #include "simulator/SimulatorSmokeTest.h"
 #endif
 #include "images/LoadingIcon.h"
@@ -1609,6 +1611,8 @@ void loop() {
     lastMemPrint = millis();
   }
 
+  keyinput::setSourceConnected(keyinput::SOURCE_SERIAL, static_cast<bool>(logSerial));
+  keyinput::tick(millis());
   if (!buttonShortcutController.isQuickLocked() && UsbSerialFileTransfer::process(activityManager.isHomeActivity()) ==
                                                        UsbSerialFileTransfer::ProcessResult::ScreenshotRequested) {
     const uint32_t bufferSize = display.getBufferSize();
@@ -1624,7 +1628,7 @@ void loop() {
 #if CROSSINK_APP_CAP_TOUCH
                                  || gpio.wasTouchActivity()
 #endif
-                                 || halTiltSensor.hadActivity();
+                                 || halTiltSensor.hadActivity() || keyinput::takeActivity();
 
   // Check for any user activity (button press or release) or active background work
   static unsigned long lastActivityTime = millis();
@@ -1807,6 +1811,7 @@ void loop() {
 
 #ifdef SIMULATOR
   runSimulatorSmokeTestTick();
+  runSimulatorKeyTestTick();
 #endif
 
   const unsigned long loopDuration = millis() - loopStartTime;

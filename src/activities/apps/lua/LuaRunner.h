@@ -4,6 +4,9 @@
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <vector>
+
+#include "KeyEvent.h"
 
 extern "C" {
 #include "lauxlib.h"
@@ -18,7 +21,7 @@ namespace ink {
 
 class LuaRunner {
  public:
-  static constexpr int LUA_API_VERSION = 2;
+  static constexpr int LUA_API_VERSION = 3;  // 3: keyboard module
 
   LuaRunner(GfxRenderer& renderer, MappedInputManager& input, const std::string& appDir, const std::string& appId);
   ~LuaRunner();
@@ -35,6 +38,10 @@ class LuaRunner {
   void onTouch(int x, int y, const char* eventType);
   void onTap(int x, int y);
   void onSwipe(const char* dir);
+  void onKey(const keyinput::KeyEvent& ev);
+
+  // Permissions declared in manifest.json, known after init().
+  bool hasPermission(const char* name) const;
   void onExit();
 
   bool checkAndClearRedrawRequested() {
@@ -70,6 +77,8 @@ class LuaRunner {
   bool fullRefreshRequested_ = false;
   std::atomic<bool> preventAutoSleep_{false};
   std::string errorMessage_;
+  std::vector<std::string> permissions_;
+  int keyHandlerRef_ = LUA_NOREF;
 
   // Memory sandbox tracking
   size_t currentAllocatedBytes_ = 0;
@@ -78,6 +87,7 @@ class LuaRunner {
   static void* customLuaAlloc(void* ud, void* ptr, size_t osize, size_t nsize);
 
   void registerSmudgeApi();
+  void registerKeyboardApi();
   void setError(const char* msg);
 
   // C-to-Lua Bridge functions
@@ -136,6 +146,10 @@ class LuaRunner {
   static int l_getVersion(lua_State* L);
   static int l_getApiVersion(lua_State* L);
   static int l_hasFeature(lua_State* L);
+  static int l_keyboardOnKey(lua_State* L);
+  static int l_keyboardIsConnected(lua_State* L);
+  static int l_keyboardSources(lua_State* L);
+  static int l_keyboardLayout(lua_State* L);
 };
 
 }  // namespace ink

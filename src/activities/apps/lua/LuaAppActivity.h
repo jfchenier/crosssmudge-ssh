@@ -5,6 +5,7 @@
 #include <string>
 
 #include "GfxRenderer.h"
+#include "KeyInput.h"
 #include "MappedInputManager.h"
 #include "activities/Activity.h"
 #include "activities/apps/lua/LuaRunner.h"
@@ -43,6 +44,12 @@ class LuaAppActivity : public Activity {
     if (!runner_->loadScript(scriptPath)) {
       renderError(runner_->getErrorMessage().c_str());
       return;
+    }
+
+    // Apps that declare the "keyboard" permission receive typed keys. Only
+    // then does USB serial stop acting as the file-transfer channel.
+    if (runner_->hasPermission("keyboard")) {
+      keyinput::setCaptureEnabled(true);
     }
 
     {
@@ -110,6 +117,17 @@ class LuaAppActivity : public Activity {
       buttonHandled = true;
     }
 
+    if (keyinput::captureEnabled()) {
+      // Bounded so a flood of pasted text cannot starve rendering.
+      keyinput::KeyEvent ev;
+      for (int i = 0; i < kMaxKeysPerLoop && keyinput::poll(ev); i++) {
+        std::lock_guard<std::mutex> lock(luaMutex_);
+        runner_->onKey(ev);
+        buttonHandled = true;
+        if (runner_->hasError() || runner_->shouldExit()) break;
+      }
+    }
+
     int tx = 0, ty = 0;
     if (mappedInput.wasScreenTapped(tx, ty)) {
       std::lock_guard<std::mutex> lock(luaMutex_);
@@ -169,6 +187,7 @@ class LuaAppActivity : public Activity {
   }
 
   void onExit() override {
+    keyinput::setCaptureEnabled(false);
     {
       std::lock_guard<std::mutex> lock(luaMutex_);
       if (runner_) {
@@ -182,6 +201,8 @@ class LuaAppActivity : public Activity {
   }
 
  private:
+  static constexpr int kMaxKeysPerLoop = 32;
+
   std::string appDir_;
   std::string appName_;
   std::string entryScript_;
