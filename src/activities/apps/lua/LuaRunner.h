@@ -1,6 +1,7 @@
 #pragma once
 
 #include <atomic>
+#include <map>
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -21,7 +22,7 @@ namespace ink {
 
 class LuaRunner {
  public:
-  static constexpr int LUA_API_VERSION = 3;  // 3: keyboard module
+  static constexpr int LUA_API_VERSION = 4;  // 3: keyboard, 4: http/wifi
 
   LuaRunner(GfxRenderer& renderer, MappedInputManager& input, const std::string& appDir, const std::string& appId);
   ~LuaRunner();
@@ -39,6 +40,16 @@ class LuaRunner {
   void onTap(int x, int y);
   void onSwipe(const char* dir);
   void onKey(const keyinput::KeyEvent& ev);
+  // Deliver a finished http request to its Lua callback.
+  void onHttpResult(uint32_t requestId, bool ok, int status, const std::string& body, bool truncated,
+                    const std::string& error);
+  // Called after the Wi-Fi screen the app asked for closes.
+  void onWifi(bool connected);
+  bool checkAndClearWifiConnectRequested() {
+    bool r = wifiConnectRequested_;
+    wifiConnectRequested_ = false;
+    return r;
+  }
 
   // Permissions declared in manifest.json, known after init().
   bool hasPermission(const char* name) const;
@@ -79,6 +90,9 @@ class LuaRunner {
   std::string errorMessage_;
   std::vector<std::string> permissions_;
   int keyHandlerRef_ = LUA_NOREF;
+  uint32_t nextHttpRequestId_ = 1;
+  std::map<uint32_t, int> httpCallbackRefs_;  // request id -> registry ref
+  bool wifiConnectRequested_ = false;
 
   // Memory sandbox tracking
   size_t currentAllocatedBytes_ = 0;
@@ -88,6 +102,8 @@ class LuaRunner {
 
   void registerSmudgeApi();
   void registerKeyboardApi();
+  void registerNetworkApi();
+  static int httpSubmit(lua_State* L, bool isPost);
   void setError(const char* msg);
 
   // C-to-Lua Bridge functions
@@ -150,6 +166,11 @@ class LuaRunner {
   static int l_keyboardIsConnected(lua_State* L);
   static int l_keyboardSources(lua_State* L);
   static int l_keyboardLayout(lua_State* L);
+  static int l_httpGet(lua_State* L);
+  static int l_httpPost(lua_State* L);
+  static int l_httpBusy(lua_State* L);
+  static int l_wifiIsConnected(lua_State* L);
+  static int l_wifiConnect(lua_State* L);
 };
 
 }  // namespace ink

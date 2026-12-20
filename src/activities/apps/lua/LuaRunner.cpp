@@ -5,6 +5,7 @@
 #include <HalStorage.h>
 #include <KeyInput.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -20,6 +21,8 @@
 #include "components/TouchRegistry.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "network/AppHttpClient.h"
+#include "network/WifiUtils.h"
 
 namespace ink {
 
@@ -176,12 +179,19 @@ bool LuaRunner::init() {
   if (hasPermission("keyboard")) {
     registerKeyboardApi();
   }
+  if (hasPermission("network")) {
+    registerNetworkApi();
+  }
 
   return true;
 }
 
 void LuaRunner::shutdown() {
   keyHandlerRef_ = LUA_NOREF;
+  if (!httpCallbackRefs_.empty()) {
+    AppHttp::abandon();
+    httpCallbackRefs_.clear();
+  }
   if (L) {
     lua_close(L);
     L = nullptr;
@@ -355,6 +365,155 @@ int LuaRunner::l_keyboardLayout(lua_State* L) {
   // (US, Canadian French) come with the keyboard service in phase 3.
   lua_pushstring(L, "us");
   return 1;
+}
+
+// http.* and wifi.* are only registered for apps that declare the "network"
+// permission. Requests run on AppHttp's worker; results come back through
+// onHttpResult() on the UI loop.
+void LuaRunner::registerNetworkApi() {
+  lua_newtable(L);
+  lua_pushcfunction(L, l_httpGet);
+  lua_setfield(L, -2, "get");
+  lua_pushcfunction(L, l_httpPost);
+  lua_setfield(L, -2, "post");
+  lua_pushcfunction(L, l_httpBusy);
+  lua_setfield(L, -2, "busy");
+  lua_setglobal(L, "http");
+
+  lua_newtable(L);
+  lua_pushcfunction(L, l_wifiIsConnected);
+  lua_setfield(L, -2, "is_connected");
+  lua_pushcfunction(L, l_wifiConnect);
+  lua_setfield(L, -2, "connect");
+  lua_setglobal(L, "wifi");
+}
+
+// http.get(url, [opts], callback) / http.post(url, body, [opts], callback)
+// opts: { headers = {Name = "value"}, max_size = bytes, timeout_ms = ms }
+// Returns true when queued, or false plus a reason.
+int LuaRunner::httpSubmit(lua_State* L, bool isPost) {
+  LuaRunner* self = s_activeRunner;
+  if (!self) return 0;
+
+  AppHttp::Request req;
+  req.method = isPost ? "POST" : "GET";
+  req.url = luaL_checkstring(L, 1);
+  int argi = 2;
+  if (isPost) {
+    size_t len = 0;
+    const char* body = luaL_checklstring(L, argi++, &len);
+    req.body.assign(body, len);
+  }
+  int optsIndex = 0;
+  if (lua_istable(L, argi)) optsIndex = argi++;
+  luaL_checktype(L, argi, LUA_TFUNCTION);
+  const int callbackIndex = argi;
+
+  if (optsIndex) {
+    lua_getfield(L, optsIndex, "max_size");
+    if (lua_isinteger(L, -1)) req.maxBytes = static_cast<size_t>(std::max<lua_Integer>(0, lua_tointeger(L, -1)));
+    lua_pop(L, 1);
+    lua_getfield(L, optsIndex, "timeout_ms");
+    if (lua_isinteger(L, -1)) req.timeoutMs = static_cast<uint32_t>(std::max<lua_Integer>(0, lua_tointeger(L, -1)));
+    lua_pop(L, 1);
+    lua_getfield(L, optsIndex, "headers");
+    if (lua_istable(L, -1)) {
+      lua_pushnil(L);
+      while (lua_next(L, -2) != 0) {
+        if (lua_type(L, -2) == LUA_TSTRING && lua_type(L, -1) == LUA_TSTRING && req.headers.size() < 16) {
+          req.headers.emplace_back(lua_tostring(L, -2), lua_tostring(L, -1));
+        }
+        lua_pop(L, 1);
+      }
+    }
+    lua_pop(L, 1);
+  }
+
+  const uint32_t id = self->nextHttpRequestId_++;
+  if (!AppHttp::submit(std::move(req), id)) {
+    lua_pushboolean(L, 0);
+    lua_pushstring(L, "busy");
+    return 2;
+  }
+  lua_pushvalue(L, callbackIndex);
+  self->httpCallbackRefs_[id] = luaL_ref(L, LUA_REGISTRYINDEX);
+  lua_pushboolean(L, 1);
+  return 1;
+}
+
+int LuaRunner::l_httpGet(lua_State* L) { return httpSubmit(L, false); }
+int LuaRunner::l_httpPost(lua_State* L) { return httpSubmit(L, true); }
+
+int LuaRunner::l_httpBusy(lua_State* L) {
+  lua_pushboolean(L, AppHttp::busy());
+  return 1;
+}
+
+int LuaRunner::l_wifiIsConnected(lua_State* L) {
+#ifdef SIMULATOR
+  lua_pushboolean(L, 1);
+#else
+  lua_pushboolean(L, hasActiveStationWifiConnection());
+#endif
+  return 1;
+}
+
+int LuaRunner::l_wifiConnect(lua_State* L) {
+  // The activity opens the Wi-Fi screen after this callback returns, then
+  // calls the app's global on_wifi(connected).
+  if (s_activeRunner) s_activeRunner->wifiConnectRequested_ = true;
+  return 0;
+}
+
+void LuaRunner::onHttpResult(uint32_t requestId, bool ok, int status, const std::string& body, bool truncated,
+                             const std::string& error) {
+  auto it = httpCallbackRefs_.find(requestId);
+  if (it == httpCallbackRefs_.end()) return;
+  const int ref = it->second;
+  httpCallbackRefs_.erase(it);
+  if (!L) return;
+  if (hasError_) {
+    luaL_unref(L, LUA_REGISTRYINDEX, ref);
+    return;
+  }
+  s_activeRunner = this;
+  lua_rawgeti(L, LUA_REGISTRYINDEX, ref);
+  luaL_unref(L, LUA_REGISTRYINDEX, ref);
+
+  // { ok = bool, status = int, body = string, truncated = bool, error = string|nil }
+  lua_createtable(L, 0, 5);
+  lua_pushboolean(L, ok);
+  lua_setfield(L, -2, "ok");
+  lua_pushinteger(L, status);
+  lua_setfield(L, -2, "status");
+  lua_pushlstring(L, body.data(), body.size());
+  lua_setfield(L, -2, "body");
+  lua_pushboolean(L, truncated);
+  lua_setfield(L, -2, "truncated");
+  if (!ok) {
+    lua_pushstring(L, error.c_str());
+    lua_setfield(L, -2, "error");
+  }
+  if (lua_pcall(L, 1, 0, 0) != LUA_OK) {
+    setError(lua_tostring(L, -1));
+    lua_pop(L, 1);
+  }
+  lua_gc(L, LUA_GCSTEP, 50);
+}
+
+void LuaRunner::onWifi(bool connected) {
+  if (!L || hasError_) return;
+  s_activeRunner = this;
+  lua_getglobal(L, "on_wifi");
+  if (!lua_isfunction(L, -1)) {
+    lua_pop(L, 1);
+    return;
+  }
+  lua_pushboolean(L, connected);
+  if (lua_pcall(L, 1, 0, 0) != LUA_OK) {
+    setError(lua_tostring(L, -1));
+    lua_pop(L, 1);
+  }
 }
 
 void LuaRunner::onKey(const keyinput::KeyEvent& ev) {
@@ -2099,8 +2258,8 @@ int LuaRunner::l_hasFeature(lua_State* L) {
       strcmp(feat, "set_orientation") == 0 || strcmp(feat, "full_refresh") == 0 || strcmp(feat, "invert") == 0 ||
       strcmp(feat, "touch") == 0 || strcmp(feat, "version") == 0 || strcmp(feat, "button_hints_landscape") == 0) {
     supported = true;
-  } else if (strcmp(feat, "keyboard") == 0) {
-    supported = s_activeRunner && s_activeRunner->hasPermission("keyboard");
+  } else if (strcmp(feat, "keyboard") == 0 || strcmp(feat, "network") == 0) {
+    supported = s_activeRunner && s_activeRunner->hasPermission(feat);
   }
   lua_pushboolean(L, supported);
   return 1;
