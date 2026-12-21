@@ -13,6 +13,7 @@
 
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
+#include "DailyPaper.h"
 #include "OpdsServerStore.h"
 #include "RecentBooksStore.h"
 #include "SilentRestart.h"
@@ -28,6 +29,7 @@
 #include "home/RecentBooksActivity.h"
 #include "home/RecentBooksGridActivity.h"
 #include "network/CrossPointWebServerActivity.h"
+#include "network/DailyPaperActivity.h"
 #include "network/NearbyBookTransferActivity.h"
 #include "network/NearbyStatsSyncActivity.h"
 #include "network/UsbDriveActivity.h"
@@ -720,6 +722,34 @@ bool ActivityManager::goToOpdsServer(const uint32_t serverIndex, const bool netw
     return false;
   }
   replaceActivity(std::move(browser));
+  return true;
+}
+
+bool ActivityManager::goToDailyPaper(const bool networkBootReady) {
+  if (!networkBootReady) {
+    daily_paper::Config config;
+    daily_paper::Date date;
+    if (daily_paper::loadConfig(config) && daily_paper::today(date)) {
+      const std::string path = daily_paper::editionPath(config.folder, config.name, date);
+      if (Storage.exists(path.c_str())) {
+        daily_paper::pruneEditions(config);
+        goToReader(path);
+        return true;
+      }
+    }
+#ifndef SIMULATOR
+    silentRestartToNetwork(NetworkBootTarget::DAILY_PAPER);
+    return true;
+#endif
+  }
+
+  auto activity = makeUniqueNoThrow<DailyPaperActivity>(renderer, mappedInput);
+  if (!activity) {
+    LOG_ERR("ACT", "OOM: daily paper after minimal boot (free=%u maxAlloc=%u)", ESP.getFreeHeap(),
+            ESP.getMaxAllocHeap());
+    return false;
+  }
+  replaceActivity(std::move(activity));
   return true;
 }
 

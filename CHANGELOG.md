@@ -1,3 +1,9 @@
+## [Unreleased]
+
+### Added
+
+- **Today's Paper**: a Home entry that downloads today's edition of a daily EPUB (such as a Dayfold newspaper) from a link set in `/.crosssmudge/daily-paper.json`, opens it right away, and deletes editions older than the number you keep. See `docs/daily-paper.md`.
+
 ## [v1.6.5.3] - 2026-10-06
 
 ### Added

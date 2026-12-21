@@ -122,6 +122,9 @@ class ActivityManager {
   void goToRecentBooks();
   void goToBrowser();
   bool goToOpdsServer(uint32_t serverIndex, bool networkBootReady = false);
+  // Today's paper (see DailyPaper.h): opens today's edition straight away when
+  // it is already on SD, otherwise reboots into the network flow that fetches it.
+  bool goToDailyPaper(bool networkBootReady = false);
   void goToReader(std::string path, bool suppressBackRelease = false, bool allowFastInitialRefresh = false,
                   bool cleanImageBaseOnEntry = false);
   void goToReaderAndRunMenuAction(std::string path, uint8_t action);
