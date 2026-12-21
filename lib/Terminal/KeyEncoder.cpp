@@ -145,4 +145,23 @@ std::string encodeKey(const keyinput::KeyEvent& ev, bool appCursor) {
   return {};
 }
 
+std::string encodePaste(const std::string& text, bool bracketed) {
+  std::string out;
+  out.reserve(text.size() + 12);
+  if (bracketed) out += "\x1b[200~";
+  for (size_t i = 0; i < text.size(); i++) {
+    const auto c = static_cast<unsigned char>(text[i]);
+    if (c == '\r') {
+      out += '\r';
+      if (i + 1 < text.size() && text[i + 1] == '\n') i++;
+    } else if (c == '\n') {
+      out += '\r';
+    } else if (c == '\t' || c >= 0x20) {
+      if (c != 0x7F) out += static_cast<char>(c);
+    }
+  }
+  if (bracketed) out += "\x1b[201~";
+  return out;
+}
+
 }  // namespace term

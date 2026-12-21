@@ -39,6 +39,8 @@ Step step = Step::Open;
 int frames = 0;
 std::string script;  // bytes still to type
 bool scriptLoaded = false;
+std::string hidScript;  // remaining HID presses
+bool hidLoaded = false;
 
 // CROSSSMUDGE_SIMULATOR_KEYTEST_TYPE overrides the typed bytes. "\r" and
 // "\e" stand for CR and ESC, and "|" pauses 15 frames so the screen can
@@ -127,16 +129,34 @@ void runSimulatorKeyTestTick() {
         }
         keyinput::feedSerial(static_cast<uint8_t>(c), 0);
       }
-      // CROSSSMUDGE_SIMULATOR_KEYTEST_HID="2F:00 08:00" presses HID usages
-      // (hex usage:modifiers) through the BLE keyboard layout code.
-      if (const char* hid = std::getenv("CROSSSMUDGE_SIMULATOR_KEYTEST_HID")) {
+      // CROSSSMUDGE_SIMULATOR_KEYTEST_HID="2F:00 08:00 | 28:00" presses HID
+      // usages (hex usage:modifiers) through the BLE keyboard layout code;
+      // "|" pauses 15 frames.
+      if (!hidLoaded) {
+        hidLoaded = true;
+        if (const char* hid = std::getenv("CROSSSMUDGE_SIMULATOR_KEYTEST_HID")) hidScript = hid;
+      }
+      while (!hidScript.empty()) {
+        if (!keyinput::hasRoom()) return;
+        size_t start = hidScript.find_first_not_of(' ');
+        if (start == std::string::npos) {
+          hidScript.clear();
+          break;
+        }
+        if (hidScript[start] == '|') {
+          hidScript.erase(0, start + 1);
+          frames = 15;
+          return;
+        }
         unsigned usage = 0;
         unsigned mods = 0;
         int used = 0;
-        while (std::sscanf(hid, " %x:%x%n", &usage, &mods, &used) == 2) {
-          blekbd::injectHidKey(static_cast<uint8_t>(usage), static_cast<uint8_t>(mods));
-          hid += used;
+        if (std::sscanf(hidScript.c_str() + start, "%x:%x%n", &usage, &mods, &used) != 2) {
+          hidScript.clear();
+          break;
         }
+        hidScript.erase(0, start + static_cast<size_t>(used));
+        blekbd::injectHidKey(static_cast<uint8_t>(usage), static_cast<uint8_t>(mods));
       }
       step = Step::Settle;
       // Lets the ESC timeout and the app's loop drain the queue; network

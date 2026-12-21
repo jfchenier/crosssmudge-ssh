@@ -50,6 +50,9 @@ void TermScreen::reset() {
   originMode_ = false;
   cursorVisible_ = true;
   appCursor_ = false;
+  bracketedPaste_ = false;
+  osc_.clear();
+  oscOverflow_ = false;
   tabs_.assign(static_cast<size_t>(cols_), false);
   for (int i = 8; i < cols_; i += 8) tabs_[i] = true;
   saved_ = Saved{};
@@ -92,6 +95,47 @@ const Cell& TermScreen::viewCell(int col, int row) const {
     return col < static_cast<int>(l.size()) ? l[static_cast<size_t>(col)] : kBlank;
   }
   return cell(col, line - static_cast<int>(scrollback_.size()));
+}
+
+const Cell& TermScreen::historyCell(int col, int line) const {
+  const int sb = static_cast<int>(scrollback_.size());
+  if (line < 0 || col < 0) return kBlank;
+  if (line < sb) {
+    const auto& l = scrollback_[static_cast<size_t>(line)];
+    return col < static_cast<int>(l.size()) ? l[static_cast<size_t>(col)] : kBlank;
+  }
+  if (line - sb >= rows_ || col >= cols_) return kBlank;
+  return cell(col, line - sb);
+}
+
+std::string TermScreen::historyText(int line0, int col0, int line1, int col1) const {
+  if (line1 < line0 || (line1 == line0 && col1 < col0)) {
+    std::swap(line0, line1);
+    std::swap(col0, col1);
+  }
+  line0 = std::max(0, line0);
+  line1 = std::min(historyLines() - 1, line1);
+  std::string out;
+  for (int line = line0; line <= line1; line++) {
+    const int from = line == line0 ? std::max(0, col0) : 0;
+    int to = line == line1 ? std::min(cols_ - 1, col1) : cols_ - 1;
+    // Drop trailing blanks; a selection inside them copies nothing there.
+    int last = cols_ - 1;
+    while (last >= 0 && historyCell(last, line).ch == ' ') last--;
+    to = std::min(to, last);
+    for (int x = from; x <= to; x++) appendUtf8(out, historyCell(x, line).ch);
+    if (line != line1) out += '\n';
+  }
+  return out;
+}
+
+void TermScreen::showHistoryLine(int line) {
+  const int top = viewTopLine();
+  if (line < top) {
+    scrollView(top - line);
+  } else if (line >= top + rows_) {
+    scrollView(-(line - (top + rows_ - 1)));
+  }
 }
 
 std::string TermScreen::rowText(int row) const {
@@ -280,6 +324,9 @@ void TermScreen::handleMode(bool set) {
       case 1047:
         setAltScreen(set);
         break;
+      case 2004:
+        bracketedPaste_ = set;
+        break;
       case 1049:
         if (set) {
           saveCursor();
@@ -444,6 +491,48 @@ void TermScreen::handleCsi(uint8_t final) {
   clampCursor();
 }
 
+namespace {
+
+int base64Value(char c) {
+  if (c >= 'A' && c <= 'Z') return c - 'A';
+  if (c >= 'a' && c <= 'z') return c - 'a' + 26;
+  if (c >= '0' && c <= '9') return c - '0' + 52;
+  if (c == '+') return 62;
+  if (c == '/') return 63;
+  return -1;
+}
+
+bool decodeBase64(const std::string& in, size_t from, std::string& out) {
+  uint32_t acc = 0;
+  int bits = 0;
+  for (size_t i = from; i < in.size(); i++) {
+    const char c = in[i];
+    if (c == '=') break;
+    const int v = base64Value(c);
+    if (v < 0) return false;
+    acc = (acc << 6) | static_cast<uint32_t>(v);
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      out += static_cast<char>((acc >> bits) & 0xFF);
+    }
+  }
+  return true;
+}
+
+}  // namespace
+
+void TermScreen::handleOsc() {
+  // OSC 52 ; <selection> ; <base64 text>. A "?" asks the terminal to send
+  // its clipboard back: refused, so a remote program can't read it.
+  if (!clipboard_ || oscOverflow_ || osc_.compare(0, 3, "52;") != 0) return;
+  const size_t semi = osc_.find(';', 3);
+  if (semi == std::string::npos) return;
+  if (osc_.compare(semi + 1, std::string::npos, "?") == 0) return;
+  std::string text;
+  if (decodeBase64(osc_, semi + 1, text)) clipboard_(text);
+}
+
 void TermScreen::handleEsc(uint8_t b) {
   state_ = State::Ground;
   switch (b) {
@@ -456,6 +545,8 @@ void TermScreen::handleEsc(uint8_t b) {
       break;
     case ']':
       state_ = State::Osc;
+      osc_.clear();
+      oscOverflow_ = false;
       break;
     case '(':
     case ')':
@@ -594,13 +685,27 @@ void TermScreen::write(const uint8_t* data, size_t len) {
         break;
 
       case State::Osc:
-        // Window titles and the like: skip to BEL or ESC \.
-        if (b == 0x07) state_ = State::Ground;
-        if (b == 0x1B) state_ = State::OscEsc;
+        // Collected up to BEL or ESC \. Only OSC 52 (clipboard) is used;
+        // window titles and the like are dropped.
+        if (b == 0x07) {
+          state_ = State::Ground;
+          handleOsc();
+        } else if (b == 0x1B) {
+          state_ = State::OscEsc;
+        } else if (osc_.size() < kMaxOscBytes) {
+          osc_ += static_cast<char>(b);
+        } else {
+          oscOverflow_ = true;
+        }
         break;
 
       case State::OscEsc:
-        state_ = b == '\\' ? State::Ground : State::Osc;
+        if (b == '\\') {
+          state_ = State::Ground;
+          handleOsc();
+        } else {
+          state_ = State::Osc;
+        }
         break;
 
       case State::Charset:

@@ -14,6 +14,7 @@
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "network/WifiUtils.h"
+#include "util/Clipboard.h"
 
 #if CROSSSMUDGE_APP_CAP_SSH
 #include "SshBackend.h"
@@ -27,6 +28,13 @@ constexpr int kFullRefreshEvery = 40;                // fast updates between gho
 constexpr unsigned long kDisconnectArmMs = 3000;
 constexpr int kScrollStep = 5;
 constexpr int kStatusBarPad = 4;
+constexpr unsigned long kLongPressMs = 700;
+
+bool isCtrlShift(const keyinput::KeyEvent& ev, char letter) {
+  constexpr uint8_t want = keyinput::MOD_CTRL | keyinput::MOD_SHIFT;
+  return ev.key == keyinput::Key::Char && (ev.modifiers & want) == want &&
+         (ev.codepoint == static_cast<uint32_t>(letter) || ev.codepoint == static_cast<uint32_t>(letter - 'a' + 'A'));
+}
 
 // Monospace terminal font. scripts/build-terminal-font.sh makes it (JetBrains
 // Mono Nerd Font Mono by default, sized for 80 columns in landscape); any other
@@ -125,8 +133,14 @@ void SshTerminalActivity::startSession(const SshProfile& profile, const std::str
     screen_->setReply([this](const std::string& reply) {
       if (backend_) backend_->send(reply);
     });
+    // Called inside write(), with screenMutex_ held: just keep the text.
+    screen_->setClipboardHandler([this](const std::string& text) {
+      oscClip_ = text;
+      oscClipPending_ = true;
+    });
   }
   mode_ = Mode::Terminal;
+  copyMode_ = false;
   fullRefreshNext_ = true;
   backend_->start();
   requestUpdate();
@@ -332,8 +346,18 @@ void SshTerminalActivity::loopTerminal() {
   backend_->takeOutput(output);
   if (!output.empty()) {
     std::lock_guard<std::mutex> lock(screenMutex_);
-    screen_->resetView();
+    if (!copyMode_) screen_->resetView();  // keep the view still while selecting
     screen_->write(output);
+    dirty = true;
+  }
+  if (oscClipPending_) {
+    std::string text;
+    {
+      std::lock_guard<std::mutex> lock(screenMutex_);
+      text.swap(oscClip_);
+      oscClipPending_ = false;
+    }
+    if (clipboard::set(text)) setNotice("Copied " + std::to_string(text.size()) + " bytes from the server");
     dirty = true;
   }
 
@@ -353,10 +377,28 @@ void SshTerminalActivity::loopTerminal() {
     lastStatus_ = status;
     dirty = true;
   }
+  if (!notice_.empty() && !copyMode_ && millis() - noticeMs_ > 4000) {
+    notice_.clear();
+    dirty = true;
+  }
 
   // Keys to the remote shell.
   keyinput::KeyEvent ev;
   while (keyinput::poll(ev)) {
+    if (copyMode_) {
+      handleCopyKey(ev, dirty);
+      continue;
+    }
+    if (isCtrlShift(ev, 'c')) {
+      enterCopyMode();
+      dirty = true;
+      continue;
+    }
+    if (isCtrlShift(ev, 'v')) {
+      if (state != TermBackend::State::Closed) pasteClipboard();
+      dirty = true;
+      continue;
+    }
     if (state == TermBackend::State::Closed) {
       // After the session ends, Enter reconnects and Escape leaves.
       if (ev.key == keyinput::Key::Enter) {
@@ -392,6 +434,29 @@ void SshTerminalActivity::loopTerminal() {
     backend_->send(term::encodeKey(ev, appCursor));
   }
 
+  // Device buttons in copy mode move the copy cursor instead.
+  if (copyMode_) {
+    using B = MappedInputManager::Button;
+    auto press = [&](keyinput::Key key) {
+      keyinput::KeyEvent ev;
+      ev.key = key;
+      handleCopyKey(ev, dirty);
+    };
+    if (mappedInput.wasReleased(B::Up) || mappedInput.wasReleased(B::PageBack)) press(keyinput::Key::Up);
+    if (mappedInput.wasReleased(B::Down) || mappedInput.wasReleased(B::PageForward)) press(keyinput::Key::Down);
+    if (mappedInput.wasReleased(B::Left)) press(keyinput::Key::Left);
+    if (mappedInput.wasReleased(B::Right)) press(keyinput::Key::Right);
+    if (mappedInput.wasReleased(B::Confirm)) press(keyinput::Key::Enter);
+    if (mappedInput.wasReleased(B::Back)) press(keyinput::Key::Escape);
+    if (dirty) renderPending_ = true;
+    if (renderPending_ && millis() - lastRenderMs_ >= kMinRenderIntervalMs) {
+      renderPending_ = false;
+      lastRenderMs_ = millis();
+      requestUpdate();
+    }
+    return;
+  }
+
   // Device buttons.
   auto scroll = [&](int lines) {
     std::lock_guard<std::mutex> lock(screenMutex_);
@@ -405,10 +470,18 @@ void SshTerminalActivity::loopTerminal() {
       mappedInput.wasReleased(MappedInputManager::Button::PageForward))
     scroll(-kScrollStep);
   if (mappedInput.wasReleased(MappedInputManager::Button::Left)) {
-    fullRefreshNext_ = true;
+    if (mappedInput.getHeldTime() >= kLongPressMs) {
+      enterCopyMode();
+    } else {
+      fullRefreshNext_ = true;
+    }
     dirty = true;
   }
-  if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
+  if (mappedInput.wasReleased(MappedInputManager::Button::Confirm) && mappedInput.getHeldTime() >= kLongPressMs &&
+      state != TermBackend::State::Closed) {
+    pasteClipboard();
+    dirty = true;
+  } else if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
     if (state == TermBackend::State::Closed) {
       const SshProfile again = active_;
       endSession();
@@ -431,7 +504,7 @@ void SshTerminalActivity::loopTerminal() {
       backend_->stop();
     } else {
       disconnectArmedMs_ = now;
-      lastStatus_ = "Press Right again to disconnect";
+      setNotice("Press Right again to disconnect");
     }
     dirty = true;
   }
@@ -442,6 +515,171 @@ void SshTerminalActivity::loopTerminal() {
     lastRenderMs_ = millis();
     requestUpdate();
   }
+}
+
+void SshTerminalActivity::setNotice(const std::string& text) {
+  notice_ = text;
+  noticeMs_ = millis();
+}
+
+void SshTerminalActivity::enterCopyMode() {
+  std::lock_guard<std::mutex> lock(screenMutex_);
+  if (!screen_) return;
+  copyMode_ = true;
+  anchorLine_ = -1;
+  // Start at the shell cursor when the live screen is showing, else at the
+  // top of the history page being viewed.
+  if (screen_->viewOffset() == 0) {
+    copyLine_ = screen_->scrollbackSize() + screen_->cursorRow();
+    copyCol_ = screen_->cursorCol();
+  } else {
+    copyLine_ = screen_->viewTopLine();
+    copyCol_ = 0;
+  }
+  setNotice("COPY: arrows move, Space marks, Enter copies, Esc leaves");
+  fullRefreshNext_ = true;
+}
+
+void SshTerminalActivity::moveCopyCursor(int dLine, int dCol) {
+  std::lock_guard<std::mutex> lock(screenMutex_);
+  if (!screen_) return;
+  copyLine_ = std::max(0, std::min(screen_->historyLines() - 1, copyLine_ + dLine));
+  copyCol_ = std::max(0, std::min(screen_->cols() - 1, copyCol_ + dCol));
+  screen_->showHistoryLine(copyLine_);
+}
+
+bool SshTerminalActivity::inSelection(int line, int col) const {
+  if (!copyMode_ || anchorLine_ < 0) return false;
+  int l0 = anchorLine_, c0 = anchorCol_, l1 = copyLine_, c1 = copyCol_;
+  if (l1 < l0 || (l1 == l0 && c1 < c0)) {
+    std::swap(l0, l1);
+    std::swap(c0, c1);
+  }
+  if (line < l0 || line > l1) return false;
+  if (line == l0 && col < c0) return false;
+  if (line == l1 && col > c1) return false;
+  return true;
+}
+
+void SshTerminalActivity::copySelection() {
+  std::string text;
+  {
+    std::lock_guard<std::mutex> lock(screenMutex_);
+    if (!screen_) return;
+    if (anchorLine_ < 0) {
+      // No mark: copy the cursor's whole line.
+      text = screen_->historyText(copyLine_, 0, copyLine_, screen_->cols() - 1);
+    } else {
+      text = screen_->historyText(anchorLine_, anchorCol_, copyLine_, copyCol_);
+    }
+  }
+  if (clipboard::set(text)) {
+    setNotice("Copied " + std::to_string(text.size()) + " bytes");
+  } else {
+    setNotice("Could not save the clipboard to the SD card");
+  }
+}
+
+void SshTerminalActivity::handleCopyKey(const keyinput::KeyEvent& ev, bool& dirty) {
+  dirty = true;
+  int page = 1;
+  {
+    std::lock_guard<std::mutex> lock(screenMutex_);
+    if (screen_) page = std::max(1, screen_->rows() - 1);
+  }
+  auto leave = [&]() {
+    copyMode_ = false;
+    anchorLine_ = -1;
+    std::lock_guard<std::mutex> lock(screenMutex_);
+    if (screen_) screen_->resetView();
+    fullRefreshNext_ = true;
+  };
+  switch (ev.key) {
+    case keyinput::Key::Up:
+      moveCopyCursor(-1, 0);
+      break;
+    case keyinput::Key::Down:
+      moveCopyCursor(1, 0);
+      break;
+    case keyinput::Key::Left:
+      moveCopyCursor(0, (ev.modifiers & keyinput::MOD_CTRL) ? -8 : -1);
+      break;
+    case keyinput::Key::Right:
+      moveCopyCursor(0, (ev.modifiers & keyinput::MOD_CTRL) ? 8 : 1);
+      break;
+    case keyinput::Key::PageUp:
+      moveCopyCursor(-page, 0);
+      break;
+    case keyinput::Key::PageDown:
+      moveCopyCursor(page, 0);
+      break;
+    case keyinput::Key::Home:
+      moveCopyCursor(0, -100000);
+      break;
+    case keyinput::Key::End:
+      moveCopyCursor(0, 100000);
+      break;
+    case keyinput::Key::Escape:
+      if (anchorLine_ >= 0) {
+        anchorLine_ = -1;
+        setNotice("COPY: mark cleared");
+      } else {
+        leave();
+        setNotice("");
+      }
+      break;
+    case keyinput::Key::Enter:
+      // Device Confirm and keyboard Enter: mark first, copy on the second press.
+      // A keyboard user can also copy a line straight away with 'y'.
+      if (anchorLine_ < 0) {
+        anchorLine_ = copyLine_;
+        anchorCol_ = copyCol_;
+        setNotice("COPY: move to the end, then Enter");
+      } else {
+        copySelection();
+        leave();
+      }
+      break;
+    case keyinput::Key::Char:
+      if (ev.codepoint == ' ' || ev.codepoint == 'v') {
+        anchorLine_ = copyLine_;
+        anchorCol_ = copyCol_;
+        setNotice("COPY: move to the end, then Enter");
+      } else if (ev.codepoint == 'y') {
+        copySelection();
+        leave();
+      } else if (ev.codepoint == 'q' || isCtrlShift(ev, 'c')) {
+        leave();
+        setNotice("");
+      } else if (ev.codepoint == 'k') {
+        moveCopyCursor(-1, 0);
+      } else if (ev.codepoint == 'j') {
+        moveCopyCursor(1, 0);
+      } else if (ev.codepoint == 'h') {
+        moveCopyCursor(0, -1);
+      } else if (ev.codepoint == 'l') {
+        moveCopyCursor(0, 1);
+      }
+      break;
+    default:
+      break;
+  }
+}
+
+void SshTerminalActivity::pasteClipboard() {
+  if (!backend_) return;
+  const std::string text = clipboard::get();
+  if (text.empty()) {
+    setNotice("Clipboard is empty");
+    return;
+  }
+  bool bracketed;
+  {
+    std::lock_guard<std::mutex> lock(screenMutex_);
+    bracketed = screen_ && screen_->bracketedPaste();
+    if (screen_) screen_->resetView();
+  }
+  backend_->send(term::encodePaste(text, bracketed));
 }
 
 void SshTerminalActivity::render(RenderLock&&) {
@@ -584,6 +822,7 @@ void SshTerminalActivity::drawTerminalContents() {
 
   // Status bar: host or what is happening.
   std::string status = lastStatus_;
+  if (!notice_.empty()) status = notice_;
   {
     std::lock_guard<std::mutex> lock(screenMutex_);
     if (screen_ && screen_->viewOffset() > 0) {
@@ -599,16 +838,22 @@ void SshTerminalActivity::drawTerminalContents() {
     if (screen_) {
       const bool live = screen_->viewOffset() == 0;
       const bool showCursor =
-          live && screen_->cursorVisible() && backend_ && backend_->state() == TermBackend::State::Open;
+          live && !copyMode_ && screen_->cursorVisible() && backend_ && backend_->state() == TermBackend::State::Open;
+      const int topLine = screen_->viewTopLine();
       char utf8[5];
       for (int row = 0; row < screen_->rows(); row++) {
         const int y = originY_ + row * cellH_;
         for (int col = 0; col < screen_->cols(); col++) {
           const term::Cell& c = screen_->viewCell(col, row);
           const bool cursorHere = showCursor && row == screen_->cursorRow() && col == screen_->cursorCol();
-          const bool inverse = ((c.attr & term::ATTR_INVERSE) != 0) != cursorHere;
+          const bool selected = inSelection(topLine + row, col);
+          const bool inverse = ((c.attr & term::ATTR_INVERSE) != 0) != (cursorHere || selected);
           const int x = col * cellW_;
           if (inverse) renderer.fillRect(x, y, cellW_, cellH_, true);
+          if (copyMode_ && topLine + row == copyLine_ && col == copyCol_) {
+            renderer.drawRect(x, y, cellW_, cellH_, !inverse);
+            renderer.drawRect(x + 1, y + 1, cellW_ - 2, cellH_ - 2, !inverse);
+          }
           if (c.ch != ' ' && c.ch != 0) {
             keyinput::encodeUtf8(c.ch, utf8);
             const auto style = (c.attr & term::ATTR_BOLD) ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR;
