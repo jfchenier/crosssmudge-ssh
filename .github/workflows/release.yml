@@ -51,12 +51,16 @@ jobs:
         include:
           - environment: default
             firmware: firmware-x3-x4
+            chip: esp32c3
           - environment: sticky
             firmware: firmware-sticky
+            chip: esp32s3
           - environment: x4-pro
             firmware: firmware-x4-pro
+            chip: esp32s3
           - environment: x4-classic
             firmware: firmware-x4-classic
+            chip: esp32s3
     steps:
       - uses: actions/checkout@v6
         with:
@@ -98,11 +102,28 @@ jobs:
           CROSSINK_RELEASE_VERSION: ${{ needs.prepare-release.outputs.release_version }}
         run: pio run -j1 -e ${{ matrix.environment }}
 
+      # One image with bootloader, partition table and app, flashed at 0x0 by
+      # tools that take a single file (web and phone flashers). It erases the
+      # NVS area, so it is for first installs; updates use the firmware file.
+      # Named flash-* so the OTA asset match (firmware-<device>-*) never picks it.
+      - name: Build full flash image
+        env:
+          RELEASE_VERSION: ${{ needs.prepare-release.outputs.release_version }}
+        run: |
+          BUILD="$PWD/.pio/build/${{ matrix.environment }}"
+          FULL="${{ matrix.firmware }}"
+          FULL="$BUILD/flash-${FULL#firmware-}-full-v$RELEASE_VERSION.bin"
+          pio pkg exec -p tool-esptoolpy -- esptool --chip ${{ matrix.chip }} merge-bin -o "$FULL" \
+            0x0 "$BUILD/bootloader.bin" 0x8000 "$BUILD/partitions.bin" \
+            0x10000 "$BUILD/${{ matrix.firmware }}-v$RELEASE_VERSION.bin"
+
       - name: Upload firmware artifact
         uses: actions/upload-artifact@v7
         with:
           name: release-firmware-${{ matrix.environment }}
-          path: .pio/build/${{ matrix.environment }}/${{ matrix.firmware }}-v${{ needs.prepare-release.outputs.release_version }}.bin
+          path: |
+            .pio/build/${{ matrix.environment }}/${{ matrix.firmware }}-v${{ needs.prepare-release.outputs.release_version }}.bin
+            .pio/build/${{ matrix.environment }}/flash-*-full-v${{ needs.prepare-release.outputs.release_version }}.bin
           if-no-files-found: error
 
   publish-release:
@@ -185,3 +206,4 @@ jobs:
             release-firmware/firmware-sticky-v${{ env.RELEASE_VERSION }}.bin
             release-firmware/firmware-x4-pro-v${{ env.RELEASE_VERSION }}.bin
             release-firmware/firmware-x4-classic-v${{ env.RELEASE_VERSION }}.bin
+            release-firmware/flash-*-full-v${{ env.RELEASE_VERSION }}.bin
