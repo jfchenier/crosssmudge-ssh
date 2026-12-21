@@ -66,7 +66,7 @@ class EchoBackend : public TermBackend {
     setState(State::Open, "Local echo (simulator)");
     const char* banner =
         "CrossSmudge terminal test shell.\r\n"
-        "Commands: help, seq N, clear, exit\r\n$ ";
+        "Commands: help, seq N, colors, clear, exit\r\n$ ";
     pushOutput(banner, strlen(banner));
   }
   void stop() override { setState(State::Closed, "Session closed"); }
@@ -97,7 +97,16 @@ class EchoBackend : public TermBackend {
   void runLine() {
     std::string out;
     if (line_ == "help") {
-      out = "help, seq N, clear, exit\r\n";
+      out = "help, seq N, colors, clear, exit\r\n";
+    } else if (line_ == "colors") {
+      // Powerline prompt segments (as Powerlevel10k / Starship draw them) and
+      // coloured backgrounds, to check how they map to black and white.
+      out =
+          "\x1b[34m\xee\x82\xb6\x1b[44;97m ~/src \x1b[42;34m\xee\x82\xb0\x1b[30m main \x1b[0;32m\xee\x82\xb0\x1b[0m "
+          "\x1b[30m\xee\x82\xb6\x1b[40;32m ok \x1b[0;30m\xee\x82\xb4\x1b[37m\xee\x82\xb6\x1b[47;30m 23:53 "
+          "\x1b[0;37m\xee\x82\xb4\x1b[0m\r\n"
+          "\x1b[44m blue \x1b[41m red \x1b[0m \x1b[47;30m white \x1b[0m \x1b[7m inverse \x1b[0m "
+          "\x1b[48;5;236m 256 \x1b[48;2;240;240;240m rgb light \x1b[0m\r\n";
     } else if (line_.rfind("seq ", 0) == 0) {
       const int n = atoi(line_.c_str() + 4);
       for (int i = 1; i <= n && i <= 500; i++) out += std::to_string(i) + "\r\n";
