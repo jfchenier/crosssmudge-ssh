@@ -19,6 +19,11 @@ unless it says so up front:
 | `network` | `http`, `wifi` (4), `net` (6) | 4, 6 |
 | `clipboard` | `clipboard` | 5 |
 
+The first time an app runs, and again after an update that asks for more, the
+device lists what the app asks for and waits for **Allow** (Confirm) or
+**Deny** (Back) before any of the app's code runs. Answers are kept in
+`/.crosssmudge/app-permissions.json`; remove an app's entry to be asked again.
+
 Set `min_api` to the highest version you use. `smudge.has_feature(name)`
 returns true for `"keyboard"`, `"network"`, `"net"` and `"clipboard"` when the
 module is there.

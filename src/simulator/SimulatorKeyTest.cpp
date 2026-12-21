@@ -17,6 +17,7 @@
 #include "MappedInputManager.h"
 #include "activities/ActivityManager.h"
 #include "activities/apps/keyboard/BleKeyboardActivity.h"
+#include "activities/apps/lua/AppPermissions.h"
 #include "activities/apps/lua/LuaAppActivity.h"
 #include "activities/apps/ssh/SshTerminalActivity.h"
 #include "input/BleKeyboardService.h"
@@ -106,6 +107,12 @@ void runSimulatorKeyTestTick() {
       } else if (std::strcmp(appDir, "blekbd") == 0) {
         activityManager.replaceActivity(std::make_unique<BleKeyboardActivity>(renderer, mappedInputManager));
       } else {
+        // Tests answer the permission prompt up front, unless
+        // CROSSSMUDGE_SIMULATOR_KEYTEST_ASK is set to test the prompt itself.
+        if (!std::getenv("CROSSSMUDGE_SIMULATOR_KEYTEST_ASK")) {
+          const char* slash = std::strrchr(appDir, '/');
+          app_permissions::allow(slash ? slash + 1 : appDir, {"keyboard", "network", "clipboard"});
+        }
         activityManager.replaceActivity(
             std::make_unique<LuaAppActivity>(renderer, mappedInputManager, appDir, "Simulator test", "main.lua"));
       }
