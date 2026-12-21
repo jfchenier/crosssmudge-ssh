@@ -18,8 +18,8 @@ extern GfxRenderer renderer;
 #include <BookKey.h>
 #include <FsHelpers.h>
 #include <HalStorage.h>
-#include <LibraryBuilder.h>
 #include <KeyInput.h>
+#include <LibraryBuilder.h>
 #include <Logging.h>
 #include <SdCardFontSystem.h>
 #include <esp_rom_crc.h>
