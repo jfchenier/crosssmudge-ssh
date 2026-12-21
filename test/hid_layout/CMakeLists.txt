@@ -14,3 +14,5 @@ target_link_libraries(HidLayoutTest PRIVATE
 )
 
 gtest_discover_tests(HidLayoutTest)
+
+target_compile_definitions(HidLayoutTest PRIVATE LAYOUT_DIR="${REPO_ROOT}/docs/keyboard-layouts")
