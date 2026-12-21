@@ -810,7 +810,7 @@ void HomeActivity::onEnter() {
   Activity::onEnter();
 
   hasPlugins = SETTINGS.pluginsEnabled != 0;
-  homeHasDailyPaper = daily_paper::isConfigured();
+  homeHasDailyPaper = CROSSSMUDGE_APP_CAP_DAILY_PAPER && daily_paper::isConfigured();
   if (UITheme::hasCoverGridHome()) {
     coverGridUi = makeUniqueNoThrow<CoverGridHomeUi>(renderer);
     if (!coverGridUi) LOG_ERR("HOME", "Cannot allocate cover grid UI; using standard Home");

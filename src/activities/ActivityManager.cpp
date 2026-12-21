@@ -1154,6 +1154,9 @@ bool ActivityManager::goToOpdsServer(const uint32_t serverIndex, const bool netw
 }
 
 void ActivityManager::goToDailyPaper() {
+#if !CROSSSMUDGE_APP_CAP_DAILY_PAPER
+  LOG_ERR("ACT", "Today's Paper is not built into this image");
+#else
   daily_paper::Config config;
   if (!daily_paper::loadConfig(config)) {
     // A broken file keeps the default folder but never deletes anything.
@@ -1169,6 +1172,7 @@ void ActivityManager::goToDailyPaper() {
   // Nothing to open yet: editions come from a plugin catalog.
   LOG_INF("PAPER", "No edition in %s; opening Plugins", config.folder.c_str());
   goToPlugins();
+#endif
 }
 
 void ActivityManager::goToReader(std::string path, const bool suppressBackRelease, const bool allowFastInitialRefresh,
