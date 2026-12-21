@@ -1,9 +1,10 @@
 #pragma once
 
-#if CROSSSMUDGE_APP_CAP_SSH || defined(SIMULATOR)
-
+#include <cstddef>
 #include <cstdint>
 #include <string>
+
+#if CROSSSMUDGE_APP_CAP_SSH || defined(SIMULATOR)
 
 // The device's ed25519 login key.
 //
@@ -53,6 +54,31 @@ std::string unlockedKey();
 // "ssh-ed25519 AAAA... crosssmudge" or empty. Needs no passphrase.
 std::string publicKeyLine();
 
+}  // namespace SshKeyStore
+
+#else
+
+// Firmware without SSH: the terminal only has its local echo test, so there
+// is no device key. Stubs keep the screens compiling.
+namespace SshKeyStore {
+enum class State { None, Plain, Encrypted };
+enum class Unlock { Ok, WrongPassphrase, Corrupt, Wait, NoKey };
+constexpr size_t kMinPassphrase = 6;
+inline State state() { return State::Plain; }
+inline bool create(const std::string&, std::string* error) {
+  if (error) *error = "SSH is not in this firmware";
+  return false;
+}
+inline bool protect(const std::string& p, std::string* error) { return create(p, error); }
+inline Unlock change(const std::string&, const std::string&) { return Unlock::NoKey; }
+inline Unlock unlock(const std::string&) { return Unlock::NoKey; }
+inline uint32_t retryWaitMs() { return 0; }
+inline bool isUnlocked() { return true; }
+inline void lock() {}
+inline void touch() {}
+inline void lockIfIdle() {}
+inline std::string unlockedKey() { return {}; }
+inline std::string publicKeyLine() { return "SSH is not built into this firmware."; }
 }  // namespace SshKeyStore
 
 #endif
