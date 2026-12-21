@@ -52,6 +52,8 @@ def make_image(device, *, elf=None, board=None, chip=None, sdk=None):
 def make_partitions(device, *, bad_ota_offset=False):
     if device.name == "picco":
         slots, stores = v.PICCO_SLOTS, v.PICCO_DATA
+    elif device.name == "x4-classic":
+        slots, stores = v.X4C_SLOTS, v.X4C_DATA
     else:
         slots, stores = v.STANDARD_SLOTS, v.STANDARD_DATA
     entries = bytearray()

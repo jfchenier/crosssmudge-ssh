@@ -32,7 +32,7 @@ DEVICES = {
     "default": Device("x3-x4", "x4", 5, "esp32c3", 243, "partitions.csv"),
     "sticky": Device("sticky", "sticky", 9, "esp32s3", 94, "partitions.csv"),
     "x4-pro": Device("x4-pro", "x4pro", 9, "esp32s3", 94, "partitions.csv"),
-    "x4-classic": Device("x4-classic", "x4c", 9, "esp32s3", 94, "partitions.csv"),
+    "x4-classic": Device("x4-classic", "x4c", 9, "esp32s3", 94, "partitions_x4c.csv"),
     "picco": Device("picco", "picco", 9, "esp32s3", 94, "partitions_picco.csv"),
     "eego_a4": Device("eego_a4", "eego_a4", 9, "esp32s3", 94, "partitions.csv"),
 }
@@ -49,6 +49,11 @@ PICCO_DATA = [
     ("nvs", 2, 0x9000, 0xC000), ("otadata", 0, 0x15000, 0x2000),
     ("spiffs", 0x82, 0xF50000, 0x80000), ("coredump", 3, 0xFD0000, 0x10000),
 ]
+# X4 Classic gives the spiffs area to the two app slots.
+X4C_SLOTS = [("app0", 0x10, 0x10000, 0x7F0000), ("app1", 0x11, 0x800000, 0x7F0000)]
+X4C_DATA = [entry for entry in STANDARD_DATA if entry[0] != "spiffs"]
+SLOTS = {"picco": PICCO_SLOTS, "x4-classic": X4C_SLOTS}
+DATA = {"picco": PICCO_DATA, "x4-classic": X4C_DATA}
 BOARD_TAG = re.compile(rb"CROSSPOINT-BOARD-V1:([A-Za-z0-9_-]{1,32});")
 SHA256 = re.compile(r"[0-9a-f]{64}")
 COMMIT = re.compile(r"[0-9a-f]{40}")
@@ -138,9 +143,9 @@ def parse_partitions(data, device, image_size):
         raise ValueError("partition table MD5 missing")
     ordered = sorted(ranges)
     require(all(left[1] <= right[0] for left, right in zip(ordered, ordered[1:])), "overlapping partitions")
-    expected = PICCO_SLOTS if device.name == "picco" else STANDARD_SLOTS
+    expected = SLOTS.get(device.name, STANDARD_SLOTS)
     require(slots == expected, f"unexpected application slot layout for {device.name}")
-    require(stores == (PICCO_DATA if device.name == "picco" else STANDARD_DATA),
+    require(stores == DATA.get(device.name, STANDARD_DATA),
             f"unexpected data partition layout for {device.name}")
     require(image_size <= min(size for _, subtype, _, size in slots if subtype >= 0x10),
             "firmware does not fit in the selected application slots")
@@ -271,7 +276,7 @@ def verify_bundle(directory, suffix, source, pin):
             "sdk_project": sdk_project,
         }
         require(all(info.get(k) == v for k, v in expected.items()), f"provenance mismatch: {name}")
-        slots = PICCO_SLOTS if device.name == "picco" else STANDARD_SLOTS
+        slots = SLOTS.get(device.name, STANDARD_SLOTS)
         expected_slots = [{"name": n, "subtype": t, "offset": o, "size": s} for n, t, o, s in slots]
         require(info.get("app_partitions") == expected_slots, f"unexpected provenance partition layout: {name}")
         require(len(data) <= min(s for _, t, _, s in slots if t >= 0x10), f"firmware oversized: {name}")

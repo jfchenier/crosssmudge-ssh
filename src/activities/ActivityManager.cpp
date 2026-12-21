@@ -41,6 +41,7 @@
 #include "home/FileBrowserActivity.h"
 #include "home/HomeActivity.h"
 #include "home/RecentBookProgress.h"
+#include "input/BleKeyboardService.h"
 #include "library/LibraryActivity.h"
 #include "network/CrossPointWebServerActivity.h"
 #include "network/NearbyBookTransferActivity.h"
@@ -1247,6 +1248,7 @@ bool ActivityManager::goToSleep(SleepRequest request, ChargingBookPreparation* r
     stackActivities.back()->onExit();
     stackActivities.pop_back();
   }
+  blekbd::stop();
   pendingHomeReaderTarget = nullptr;
   afterReturnActivity.reset();
   afterReturnOwner = nullptr;
