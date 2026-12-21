@@ -118,6 +118,10 @@ class SdCardFont {
   void resetStats();
   const Stats& getStats() const { return stats_; }
   bool lastPrewarmFailed() const { return lastPrewarmFailed_; }
+  // Glyphs the font has but that could not be loaded on demand (SD read or
+  // allocation failure); each one was drawn as a replacement glyph. Callers
+  // compare it before and after a draw to detect a font that stopped working.
+  uint32_t glyphLoadFailures() const { return glyphLoadFailures_; }
 
   // Content hash of the file header + style TOC entries (computed during load).
   // Used to generate deterministic font IDs for section cache invalidation.
@@ -262,6 +266,7 @@ class SdCardFont {
   OverflowEntry overflow_[OVERFLOW_CAPACITY] = {};
   uint32_t overflowCount_ = 0;
   uint32_t overflowNext_ = 0;
+  uint32_t glyphLoadFailures_ = 0;
 
   // Compact advance-only table for layout measurement (per-style).
   // Built by buildAdvanceTable(), queried by getAdvance().

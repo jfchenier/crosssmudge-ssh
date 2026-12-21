@@ -2,6 +2,7 @@
 
 #include <KeyEvent.h>
 
+#include <atomic>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -150,5 +151,6 @@ class SshTerminalActivity : public Activity {
   bool renderPending_ = false;
   unsigned long disconnectArmedMs_ = 0;
   bool usedWifi_ = false;
+  std::atomic<bool> fontFellBack_{false};  // set by render() when the SD font fails
   GfxRenderer::Orientation initialOrientation_ = GfxRenderer::Orientation::Portrait;
 };
