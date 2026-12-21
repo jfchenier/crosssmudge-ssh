@@ -114,6 +114,7 @@ class HomeActivity final : public Activity {
   static void onSettingsOpen();
   static void onFileTransferOpen();
   static void onPluginsOpen();
+  void onDailyPaperOpen();
   void onReadingStatsOpen();
   void onSavedItemsOpen();
   void onApplicationsOpen();

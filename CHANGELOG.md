@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- **Today's Paper**: a Home entry that downloads today's edition of a daily EPUB (such as a Dayfold newspaper) from a link set in `/.crosssmudge/daily-paper.json`, opens it right away, and deletes editions older than the number you keep. See `docs/daily-paper.md`.
+
 ### Changed
 
 - Rebased CrossSmudge onto CrossInk v2.1.0. The upstream changes are listed under CrossInk v2.1.0, v2.0.0 and v1.6.1 below. The CrossSmudge firmware version is now 2.1.0.

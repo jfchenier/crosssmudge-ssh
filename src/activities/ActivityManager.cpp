@@ -1,5 +1,7 @@
 #include "ActivityManager.h"
 
+#include <AppCapabilities.h>
+
 #include "activities/plugins/PluginCatalogActivity.h"
 
 #if CROSSINK_SCALABLE_FONTS
@@ -24,6 +26,7 @@
 
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
+#include "DailyPaper.h"
 #include "FilenameFontSystem.h"
 #include "GlobalActions.h"
 #include "OpdsServerStore.h"
@@ -44,6 +47,7 @@
 #include "input/BleKeyboardService.h"
 #include "library/LibraryActivity.h"
 #include "network/CrossPointWebServerActivity.h"
+#include "network/DailyPaperActivity.h"
 #include "network/NearbyBookTransferActivity.h"
 #include "network/NearbyStatsSyncActivity.h"
 #include "network/UsbDriveActivity.h"
@@ -1171,6 +1175,40 @@ bool ActivityManager::goToOpdsServer(const uint32_t serverIndex, const bool netw
   }
   replaceActivity(std::move(browser));
   return true;
+}
+
+bool ActivityManager::goToDailyPaper(const bool networkBootReady) {
+#if !CROSSSMUDGE_APP_CAP_DAILY_PAPER
+  (void)networkBootReady;
+  LOG_ERR("ACT", "Today's Paper is not built into this image");
+  return false;
+#else
+  if (!networkBootReady) {
+    daily_paper::Config config;
+    daily_paper::Date date;
+    if (daily_paper::loadConfig(config) && daily_paper::today(date)) {
+      const std::string path = daily_paper::editionPath(config.folder, config.name, date);
+      if (Storage.exists(path.c_str())) {
+        daily_paper::pruneEditions(config);
+        goToReader(path);
+        return true;
+      }
+    }
+#ifndef SIMULATOR
+    silentRestartToNetwork(NetworkBootTarget::DAILY_PAPER);
+    return true;
+#endif
+  }
+
+  auto activity = makeUniqueNoThrow<DailyPaperActivity>(renderer, mappedInput);
+  if (!activity) {
+    LOG_ERR("ACT", "OOM: daily paper after minimal boot (free=%u maxAlloc=%u)", ESP.getFreeHeap(),
+            ESP.getMaxAllocHeap());
+    return false;
+  }
+  replaceActivity(std::move(activity));
+  return true;
+#endif
 }
 
 void ActivityManager::goToReader(std::string path, const bool suppressBackRelease, const bool allowFastInitialRefresh,

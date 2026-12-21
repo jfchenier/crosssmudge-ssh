@@ -1,5 +1,6 @@
 #include "HomeActivity.h"
 
+#include <AppCapabilities.h>
 #include <Bitmap.h>
 #include <Epub.h>
 #include <FsHelpers.h>
@@ -33,6 +34,7 @@
 #include "ClippingStore.h"
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
+#include "DailyPaper.h"
 #include "FilenameFontSystem.h"
 #include "GlobalActions.h"
 #include "MappedInputManager.h"
@@ -69,6 +71,7 @@ enum class HomeMenuAction {
   Bookmarks,
   FileTransfer,
   Settings,
+  DailyPaper,
 };
 
 struct HomeMenuEntry {
@@ -78,7 +81,7 @@ struct HomeMenuEntry {
 };
 
 struct HomeMenuEntries {
-  static constexpr int kCapacity = 9;
+  static constexpr int kCapacity = 10;
   std::array<HomeMenuEntry, kCapacity> entries{};
   int count = 0;
 
@@ -241,6 +244,10 @@ bool ensureReusableCoverPath(RecentBook& book) {
   return true;
 }
 
+// Set in HomeActivity::onEnter() from daily_paper::isConfigured(). Kept here
+// rather than threaded through every menu builder: it only adds one entry.
+bool homeHasDailyPaper = false;
+
 const char* savedItemsLabel(bool hasBookmarks, bool hasClippings) {
   if (hasBookmarks && hasClippings) return tr(STR_BOOKMARKS_AND_CLIPPINGS);
   if (hasClippings) return tr(STR_CLIPPINGS);
@@ -249,6 +256,9 @@ const char* savedItemsLabel(bool hasBookmarks, bool hasClippings) {
 
 void appendHomeMenuItems(HomeMenuEntries& items, bool hasPlugins, bool hasReadingStats, bool hasBookmarks,
                          bool hasClippings) {
+  if (homeHasDailyPaper) {
+    items.push({tr(STR_TODAYS_PAPER), Book, HomeMenuAction::DailyPaper});
+  }
   items.push({tr(STR_BROWSE_FILES), Folder, HomeMenuAction::BrowseFiles});
   items.push({tr(STR_LIBRARY), Library, HomeMenuAction::Library});
   items.push({"Applications", UIIcon::Applications, HomeMenuAction::Applications});
@@ -275,6 +285,9 @@ HomeMenuEntries buildHomeMenuItems(bool hasPlugins, bool hasReadingStats, bool h
 
 HomeMenuEntries buildMinimalMenuItems(bool hasPlugins, bool hasReadingStats, bool hasBookmarks, bool hasClippings) {
   HomeMenuEntries items;
+  if (homeHasDailyPaper) {
+    items.push({tr(STR_TODAYS_PAPER), Book, HomeMenuAction::DailyPaper});
+  }
   if (SETTINGS.isLibraryFileBrowserSwapped()) {
     items.push({tr(STR_BROWSE_FILES), Folder, HomeMenuAction::BrowseFiles});
   } else {
@@ -532,6 +545,7 @@ int HomeActivity::getMenuItemCount() const {
     count++;  // Continue Reading menu item
   }
   if (hasPlugins) count++;
+  if (homeHasDailyPaper) count++;
   if (hasReadingStats) {
     count++;
   }
@@ -821,6 +835,7 @@ void HomeActivity::onEnter() {
   Activity::onEnter();
 
   hasPlugins = SETTINGS.pluginsEnabled != 0;
+  homeHasDailyPaper = CROSSSMUDGE_APP_CAP_DAILY_PAPER && daily_paper::isConfigured();
   if (UITheme::hasCoverGridHome()) {
     coverGridUi = makeUniqueNoThrow<CoverGridHomeUi>(renderer);
     if (!coverGridUi) LOG_ERR("HOME", "Cannot allocate cover grid UI; using standard Home");
@@ -1615,6 +1630,9 @@ void HomeActivity::loop() {
           case HomeMenuAction::Plugins:
             onPluginsOpen();
             break;
+          case HomeMenuAction::DailyPaper:
+            onDailyPaperOpen();
+            break;
           case HomeMenuAction::ReadingStats:
             onReadingStatsOpen();
             break;
@@ -1860,6 +1878,9 @@ void HomeActivity::loop() {
         break;
       case HomeMenuAction::Plugins:
         onPluginsOpen();
+        break;
+      case HomeMenuAction::DailyPaper:
+        onDailyPaperOpen();
         break;
       case HomeMenuAction::ReadingStats:
         onReadingStatsOpen();
@@ -2470,6 +2491,8 @@ void HomeActivity::onApplicationsOpen() {
   startActivityForResult(std::make_unique<ApplicationsActivity>(renderer, mappedInput),
                          [this](const ActivityResult&) { requestUpdate(); });
 }
+
+void HomeActivity::onDailyPaperOpen() { activityManager.goToDailyPaper(); }
 
 void HomeActivity::onReadingStatsOpen() {
   if (!SETTINGS.shouldTrackReadingStats()) return;
