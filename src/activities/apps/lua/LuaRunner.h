@@ -22,7 +22,7 @@ namespace ink {
 
 class LuaRunner {
  public:
-  static constexpr int LUA_API_VERSION = 5;  // 3: keyboard, 4: http/wifi, 5: clipboard
+  static constexpr int LUA_API_VERSION = 6;  // 3: keyboard, 4: http/wifi, 5: clipboard, 6: net (tcp)
 
   LuaRunner(GfxRenderer& renderer, MappedInputManager& input, const std::string& appDir, const std::string& appId);
   ~LuaRunner();
@@ -43,6 +43,9 @@ class LuaRunner {
   // Deliver a finished http request to its Lua callback.
   void onHttpResult(uint32_t requestId, bool ok, int status, const std::string& body, bool truncated,
                     const std::string& error);
+  // Pump the app's TCP sockets and deliver on_net(sock, event, info) calls.
+  // Returns true when a callback ran.
+  bool onNetPoll();
   // Called after the Wi-Fi screen the app asked for closes.
   void onWifi(bool connected);
   bool checkAndClearWifiConnectRequested() {
@@ -93,6 +96,13 @@ class LuaRunner {
   uint32_t nextHttpRequestId_ = 1;
   std::map<uint32_t, int> httpCallbackRefs_;  // request id -> registry ref
   bool wifiConnectRequested_ = false;
+  struct NetSocket {
+    int ref = LUA_NOREF;  // registry ref to the socket userdata, kept while open
+    uint8_t lastState = 0;
+    size_t lastAvailable = 0;
+    bool endReported = false;
+  };
+  std::map<int, NetSocket> netSockets_;  // AppTcp handle -> socket
 
   // Memory sandbox tracking
   size_t currentAllocatedBytes_ = 0;
@@ -174,6 +184,12 @@ class LuaRunner {
   static int l_httpBusy(lua_State* L);
   static int l_wifiIsConnected(lua_State* L);
   static int l_wifiConnect(lua_State* L);
+  static int l_netConnect(lua_State* L);
+  static int l_sockSend(lua_State* L);
+  static int l_sockReceive(lua_State* L);
+  static int l_sockAvailable(lua_State* L);
+  static int l_sockStatus(lua_State* L);
+  static int l_sockClose(lua_State* L);
 };
 
 }  // namespace ink
