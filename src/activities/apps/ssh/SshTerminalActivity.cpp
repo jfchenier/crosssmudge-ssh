@@ -30,6 +30,7 @@ constexpr int kFullRefreshEvery = 40;                // fast updates between gho
 constexpr unsigned long kDisconnectArmMs = 3000;
 constexpr int kScrollStep = 5;
 constexpr int kStatusBarPad = 4;
+constexpr int kEdgePad = 4;  // past the panel's viewable margin, so the bezel hides nothing
 constexpr unsigned long kLongPressMs = 700;
 
 bool isCtrlShift(const keyinput::KeyEvent& ev, char letter) {
@@ -38,11 +39,36 @@ bool isCtrlShift(const keyinput::KeyEvent& ev, char letter) {
          (ev.codepoint == static_cast<uint32_t>(letter) || ev.codepoint == static_cast<uint32_t>(letter - 'a' + 'A'));
 }
 
-// Monospace terminal font. scripts/build-terminal-font.sh makes it (JetBrains
-// Mono Nerd Font Mono by default, sized for 80 columns in landscape); any other
-// Nerd Font converted the same way can replace it without a rebuild. It sits
-// outside /.fonts so it is not offered as a reader font.
-constexpr const char* kTerminalFontPaths[] = {"/.crosssmudge/fonts/terminal.cpfont"};
+// Monospace terminal fonts, one per text size. scripts/build-terminal-font.sh
+// makes them (JetBrains Mono Nerd Font Mono by default; Small is sized for 80
+// columns in landscape); any other Nerd Font converted the same way can
+// replace them without a rebuild. They sit outside /.fonts so they are not
+// offered as reader fonts. A missing size falls back to Small.
+constexpr const char* kTerminalFontPaths[TerminalPrefs::kTextSizes] = {"/.crosssmudge/fonts/terminal.cpfont",
+                                                                       "/.crosssmudge/fonts/terminal-medium.cpfont",
+                                                                       "/.crosssmudge/fonts/terminal-large.cpfont"};
+
+GfxRenderer::Orientation toRendererOrientation(TerminalPrefs::Orientation o) {
+  switch (o) {
+    case TerminalPrefs::Orientation::LandscapeFlipped:
+      return GfxRenderer::Orientation::LandscapeClockwise;
+    case TerminalPrefs::Orientation::Portrait:
+      return GfxRenderer::Orientation::Portrait;
+    case TerminalPrefs::Orientation::PortraitFlipped:
+      return GfxRenderer::Orientation::PortraitInverted;
+    case TerminalPrefs::Orientation::Landscape:
+    default:
+      return GfxRenderer::Orientation::LandscapeCounterClockwise;
+  }
+}
+
+// Ctrl+Shift with a key that has no letter ("+", "-"): the keyboard may report
+// either the shifted or the plain character.
+bool isCtrlShiftKey(const keyinput::KeyEvent& ev, char plain, char shifted) {
+  constexpr uint8_t want = keyinput::MOD_CTRL | keyinput::MOD_SHIFT;
+  return ev.key == keyinput::Key::Char && (ev.modifiers & want) == want &&
+         (ev.codepoint == static_cast<uint32_t>(plain) || ev.codepoint == static_cast<uint32_t>(shifted));
+}
 constexpr int kTerminalFontId = 0x7E57F047;  // fixed id, distinct from the generated built-in ids
 
 bool isSshAvailable() {
@@ -63,6 +89,7 @@ SshTerminalActivity::~SshTerminalActivity() = default;
 void SshTerminalActivity::onEnter() {
   Activity::onEnter();
   initialOrientation_ = renderer.getOrientation();
+  prefs_ = SshFiles::loadTerminalPrefs();
   keyinput::setCaptureEnabled(true);
   reloadProfiles();
   requestUpdate();
@@ -93,7 +120,7 @@ void SshTerminalActivity::reloadProfiles() {
 #ifdef SIMULATOR
   if (profiles_.empty()) profiles_.push_back(SshProfile{"Local echo test", "localhost", 22, "demo"});
 #endif
-  selected_ = std::clamp(selected_, 0, static_cast<int>(profiles_.size()));  // last row is "Device key"
+  selected_ = std::clamp(selected_, 0, static_cast<int>(profiles_.size()) + kExtraRows - 1);
 }
 
 void SshTerminalActivity::connect(const SshProfile& profile, const std::string& password) {
@@ -130,8 +157,8 @@ void SshTerminalActivity::connect(const SshProfile& profile, const std::string& 
 }
 
 void SshTerminalActivity::startSession(const SshProfile& profile, const std::string& password) {
-  renderer.setOrientation(GfxRenderer::Orientation::LandscapeCounterClockwise);
-  layoutTerminal();
+  renderer.setOrientation(toRendererOrientation(prefs_.orientation));
+  layoutTerminal(false);
 
 #if CROSSSMUDGE_APP_CAP_SSH
   const std::string known =
@@ -169,26 +196,31 @@ void SshTerminalActivity::endSession() {
 }
 
 bool SshTerminalActivity::loadTerminalFont() {
-  if (termFont_) return true;
-  if (renderer.getFontMap().count(kTerminalFontId) != 0) return false;
-  for (const char* path : kTerminalFontPaths) {
-    if (!Storage.exists(path)) continue;
-    auto* font = new (std::nothrow) SdCardFont();
-    if (!font) return false;
-    if (!font->load(path)) {
-      LOG_ERR("SSH", "Terminal font %s failed to load", path);
-      delete font;
-      continue;
-    }
-    renderer.registerSdCardFont(kTerminalFontId, font);
-    renderer.insertFont(kTerminalFontId, EpdFontFamily(font->getEpdFont(0), font->getEpdFont(1), font->getEpdFont(2),
-                                                       font->getEpdFont(3)));
-    termFont_ = font;
-    termFontId_ = kTerminalFontId;
-    LOG_INF("SSH", "Terminal font %s", path);
-    return true;
+  int size = static_cast<int>(prefs_.textSize);
+  if (!Storage.exists(kTerminalFontPaths[size])) {
+    if (size != 0) setNotice(std::string(kTerminalFontPaths[size]) + " is not on the SD card");
+    size = 0;
   }
-  return false;
+  const char* path = kTerminalFontPaths[size];
+  if (termFont_ && termFontPath_ == path) return true;
+  unloadTerminalFont();
+  if (renderer.getFontMap().count(kTerminalFontId) != 0) return false;
+  if (!Storage.exists(path)) return false;
+  auto* font = new (std::nothrow) SdCardFont();
+  if (!font) return false;
+  if (!font->load(path)) {
+    LOG_ERR("SSH", "Terminal font %s failed to load", path);
+    delete font;
+    return false;
+  }
+  renderer.registerSdCardFont(kTerminalFontId, font);
+  renderer.insertFont(kTerminalFontId, EpdFontFamily(font->getEpdFont(0), font->getEpdFont(1), font->getEpdFont(2),
+                                                     font->getEpdFont(3)));
+  termFont_ = font;
+  termFontId_ = kTerminalFontId;
+  termFontPath_ = path;
+  LOG_INF("SSH", "Terminal font %s", path);
+  return true;
 }
 
 void SshTerminalActivity::unloadTerminalFont() {
@@ -198,9 +230,31 @@ void SshTerminalActivity::unloadTerminalFont() {
   delete termFont_;
   termFont_ = nullptr;
   termFontId_ = 0;
+  termFontPath_.clear();
 }
 
-void SshTerminalActivity::layoutTerminal() {
+void SshTerminalActivity::changeDisplay() {
+  SshFiles::saveTerminalPrefs(prefs_);
+  {
+    RenderLock lock(*this);  // the render task must not draw while the grid and font change
+    renderer.setOrientation(toRendererOrientation(prefs_.orientation));
+    layoutTerminal(true);
+  }
+  int cols, rows;
+  {
+    std::lock_guard<std::mutex> lock(screenMutex_);
+    cols = screen_->cols();
+    rows = screen_->rows();
+  }
+  if (backend_) backend_->resize(cols, rows);
+  fullRefreshNext_ = true;
+  if (notice_.empty()) {
+    setNotice(std::string(TerminalPrefs::label(prefs_.orientation)) + ", " + TerminalPrefs::label(prefs_.textSize) +
+              " text: " + std::to_string(cols) + "x" + std::to_string(rows));
+  }
+}
+
+void SshTerminalActivity::layoutTerminal(bool keepContents) {
   fontId_ = SMALL_FONT_ID;
   if (loadTerminalFont()) {
     // Metrics come from the SD file, so warm the digit before measuring.
@@ -217,14 +271,27 @@ void SshTerminalActivity::layoutTerminal() {
   // fills its cells exactly, Nerd Font icons included.
   cellW_ = std::max(1, renderer.getTextWidth(fontId_, "0"));
   cellH_ = std::max(1, renderer.getLineHeight(fontId_));
-  originY_ = cellH_ + kStatusBarPad * 2;
-  const int cols = std::max(20, renderer.getScreenWidth() / cellW_);
-  const int rows = std::max(5, (renderer.getScreenHeight() - originY_) / cellH_);
+
+  // Keep clear of the panel edge the bezel covers, then centre the grid in
+  // what is left.
+  int top, right, bottom, left;
+  renderer.getOrientedViewableTRBL(&top, &right, &bottom, &left);
+  top += kEdgePad;
+  right += kEdgePad;
+  bottom += kEdgePad;
+  left += kEdgePad;
+  const int width = renderer.getScreenWidth() - left - right;
+  const int cols = std::max(20, width / cellW_);
+  originX_ = left + std::max(0, (width - cols * cellW_) / 2);
+  statusY_ = top;
+  originY_ = top + cellH_ + kStatusBarPad * 2;
+  bottomInset_ = bottom;
+  const int rows = std::max(5, (renderer.getScreenHeight() - bottom - originY_) / cellH_);
   std::lock_guard<std::mutex> lock(screenMutex_);
   if (!screen_) {
     screen_ = std::make_unique<term::TermScreen>(cols, rows, 300);
   } else {
-    screen_->reset();
+    if (!keepContents) screen_->reset();
     screen_->resize(cols, rows);
   }
   LOG_INF("SSH", "Terminal %dx%d, cell %dx%d", cols, rows, cellW_, cellH_);
@@ -252,7 +319,7 @@ void SshTerminalActivity::loop() {
 
 void SshTerminalActivity::loopList() {
   SshKeyStore::lockIfIdle();
-  const int count = static_cast<int>(profiles_.size()) + 1;  // + "Device key"
+  const int count = static_cast<int>(profiles_.size()) + kExtraRows;
   int move = 0;
   bool open = false;
   bool back = false;
@@ -285,7 +352,20 @@ void SshTerminalActivity::loopList() {
   }
   if (!open) return;
 
-  if (selected_ == static_cast<int>(profiles_.size())) {
+  const int n = static_cast<int>(profiles_.size());
+  if (selected_ == n + 1 || selected_ == n + 2) {
+    if (selected_ == n + 1) {
+      prefs_.orientation = static_cast<TerminalPrefs::Orientation>((static_cast<int>(prefs_.orientation) + 1) %
+                                                                   TerminalPrefs::kOrientations);
+    } else {
+      prefs_.textSize =
+          static_cast<TerminalPrefs::TextSize>((static_cast<int>(prefs_.textSize) + 1) % TerminalPrefs::kTextSizes);
+    }
+    SshFiles::saveTerminalPrefs(prefs_);
+    requestUpdate();
+    return;
+  }
+  if (selected_ == n) {
     if (SshKeyStore::state() == SshKeyStore::State::None) {
       askPassphrase(PassPurpose::Create, false);
     } else {
@@ -589,6 +669,23 @@ void SshTerminalActivity::loopTerminal() {
     }
     if (isCtrlShift(ev, 'v')) {
       if (state != TermBackend::State::Closed) pasteClipboard();
+      dirty = true;
+      continue;
+    }
+    if (isCtrlShiftKey(ev, '=', '+') || isCtrlShiftKey(ev, '-', '_')) {
+      const int step = isCtrlShiftKey(ev, '=', '+') ? 1 : -1;
+      const int size = std::clamp(static_cast<int>(prefs_.textSize) + step, 0, TerminalPrefs::kTextSizes - 1);
+      if (size != static_cast<int>(prefs_.textSize)) {
+        prefs_.textSize = static_cast<TerminalPrefs::TextSize>(size);
+        changeDisplay();
+      }
+      dirty = true;
+      continue;
+    }
+    if (isCtrlShift(ev, 'r')) {
+      prefs_.orientation = static_cast<TerminalPrefs::Orientation>((static_cast<int>(prefs_.orientation) + 1) %
+                                                                   TerminalPrefs::kOrientations);
+      changeDisplay();
       dirty = true;
       continue;
     }
@@ -905,14 +1002,18 @@ void SshTerminalActivity::renderList() {
   const int lh = renderer.getLineHeight(UI_12_FONT_ID) + 16;
   int y = m.topPadding + m.headerHeight + 20;
   const int count = static_cast<int>(profiles_.size());
-  for (int i = 0; i <= count; i++) {
+  for (int i = 0; i < count + kExtraRows; i++) {
     std::string label;
     if (i < count) {
       const auto& p = profiles_[static_cast<size_t>(i)];
       label = p.name + "  (" + (p.user.empty() ? "" : p.user + "@") + p.host +
               (p.port != 22 ? ":" + std::to_string(p.port) : "") + ")";
-    } else {
+    } else if (i == count) {
       label = "Show device key";
+    } else if (i == count + 1) {
+      label = std::string("Screen: ") + TerminalPrefs::label(prefs_.orientation);
+    } else {
+      label = std::string("Text size: ") + TerminalPrefs::label(prefs_.textSize);
     }
     label = renderer.truncatedText(UI_12_FONT_ID, label.c_str(), w - 48);
     if (i == selected_) {
@@ -1072,9 +1173,10 @@ void SshTerminalActivity::drawTerminalContents() {
       status += "   [history -" + std::to_string(screen_->viewOffset()) + "]";
     }
   }
-  status = renderer.truncatedText(fontId_, status.c_str(), w - 8);
-  renderer.drawText(fontId_, 4, kStatusBarPad, status.c_str(), true);
-  renderer.drawLine(0, originY_ - 2, w - 1, originY_ - 2, true);
+  const int gridW = screen_ ? screen_->cols() * cellW_ : w - 2 * originX_;
+  status = renderer.truncatedText(fontId_, status.c_str(), gridW);
+  renderer.drawText(fontId_, originX_, statusY_, status.c_str(), true);
+  renderer.drawLine(originX_, originY_ - 2, originX_ + gridW - 1, originY_ - 2, true);
 
   {
     std::lock_guard<std::mutex> lock(screenMutex_);
@@ -1090,21 +1192,21 @@ void SshTerminalActivity::drawTerminalContents() {
           const term::Cell& c = screen_->viewCell(col, row);
           const bool cursorHere = showCursor && row == screen_->cursorRow() && col == screen_->cursorCol();
           const bool selected = inSelection(topLine + row, col);
-          const bool inverse = ((c.attr & term::ATTR_INVERSE) != 0) != (cursorHere || selected);
-          const int x = col * cellW_;
-          if (inverse) renderer.fillRect(x, y, cellW_, cellH_, true);
+          const term::CellLook look = term::lookOf(c, cursorHere || selected);
+          const int x = originX_ + col * cellW_;
+          if (look.filled) renderer.fillRect(x, y, cellW_, cellH_, true);
           if (copyMode_ && topLine + row == copyLine_ && col == copyCol_) {
-            renderer.drawRect(x, y, cellW_, cellH_, !inverse);
-            renderer.drawRect(x + 1, y + 1, cellW_ - 2, cellH_ - 2, !inverse);
+            renderer.drawRect(x, y, cellW_, cellH_, !look.filled);
+            renderer.drawRect(x + 1, y + 1, cellW_ - 2, cellH_ - 2, !look.filled);
           }
-          if (c.ch != ' ' && c.ch != 0) {
-            keyinput::encodeUtf8(c.ch, utf8);
+          if (look.ch != ' ' && look.ch != 0) {
+            keyinput::encodeUtf8(look.ch, utf8);
             const auto style = (c.attr & term::ATTR_BOLD) ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR;
             const int gw = renderer.getTextWidth(fontId_, utf8, style);
-            renderer.drawText(fontId_, x + (cellW_ - gw) / 2, y, utf8, !inverse, style);
+            renderer.drawText(fontId_, x + (cellW_ - gw) / 2, y, utf8, look.glyphBlack, style);
           }
           if (c.attr & term::ATTR_UNDERLINE)
-            renderer.drawLine(x, y + cellH_ - 2, x + cellW_ - 1, y + cellH_ - 2, !inverse);
+            renderer.drawLine(x, y + cellH_ - 2, x + cellW_ - 1, y + cellH_ - 2, !look.filled);
         }
       }
       screen_->clearDirty();
@@ -1121,11 +1223,13 @@ void SshTerminalActivity::drawDisconnectedBanner() {
   const int h = renderer.getScreenHeight();
   const int lineH = cellH_ + 2;
   const int boxH = lineH * 2 + kStatusBarPad * 4;
-  const int y = h - boxH - kStatusBarPad;
-  renderer.fillRect(8, y, w - 16, boxH, true);
+  const int y = h - boxH - kStatusBarPad - bottomInset_;
+  renderer.fillRect(originX_, y, w - 2 * originX_, boxH, true);
+  const int textX = originX_ + 12;
+  const int textW = w - 2 * textX;
   std::string reason = lastStatus_.empty() ? "Disconnected" : lastStatus_;
-  reason = renderer.truncatedText(fontId_, reason.c_str(), w - 40);
-  renderer.drawText(fontId_, 20, y + kStatusBarPad * 2, reason.c_str(), false, EpdFontFamily::BOLD);
-  const std::string hint = renderer.truncatedText(fontId_, "Confirm: reconnect    Back: leave", w - 40);
-  renderer.drawText(fontId_, 20, y + kStatusBarPad * 2 + lineH, hint.c_str(), false);
+  reason = renderer.truncatedText(fontId_, reason.c_str(), textW);
+  renderer.drawText(fontId_, textX, y + kStatusBarPad * 2, reason.c_str(), false, EpdFontFamily::BOLD);
+  const std::string hint = renderer.truncatedText(fontId_, "Confirm: reconnect    Back: leave", textW);
+  renderer.drawText(fontId_, textX, y + kStatusBarPad * 2 + lineH, hint.c_str(), false);
 }

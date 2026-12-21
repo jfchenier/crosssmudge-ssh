@@ -8,7 +8,9 @@
 
 // A small VT100/xterm-subset terminal: the screen model and the escape
 // sequence parser in one class. It covers what a shell, less, top-style
-// redraws and line editors (readline, zsh) send, and ignores colours. Pure
+// redraws and line editors (readline, zsh) send. Colours become one bit
+// each: white and very light colours are "light" (the page), everything else
+// is "dark" (ink). Pure
 // C++ with no device dependencies, so it is unit tested on the host.
 //
 // The renderer reads cells and asks which rows changed since it last drew,
@@ -20,6 +22,13 @@ enum Attr : uint8_t {
   ATTR_BOLD = 1 << 0,
   ATTR_INVERSE = 1 << 1,
   ATTR_UNDERLINE = 1 << 2,
+  // A dark background colour: the cell is drawn filled, like inverse, so
+  // Powerline prompt segments and status bars keep their shape.
+  ATTR_BG = 1 << 3,
+  // A light foreground colour (white, light grey). Text stays readable
+  // whatever its colour; this only decides how Powerline separators, which
+  // are drawn in the colour of the segment they close, are inked.
+  ATTR_FG_LIGHT = 1 << 4,
 };
 
 struct Cell {
@@ -27,6 +36,21 @@ struct Cell {
   uint8_t attr = ATTR_NONE;
   bool operator==(const Cell& o) const { return ch == o.ch && attr == o.attr; }
 };
+
+// How to draw one cell on a 1-bit screen.
+struct CellLook {
+  bool filled = false;     // paint the cell black
+  bool glyphBlack = true;  // ink for the character
+  uint32_t ch = ' ';       // character to draw (Powerline separators may change)
+};
+
+// Inverse, background colour and highlight (cursor, selection) decide the
+// fill; text always contrasts with it. Powerline separators (U+E0B0..E0D7)
+// are drawn in their own colour's ink, as on a colour terminal, so a dark
+// segment gets its rounded or pointed ends. Where the separator would vanish
+// (same ink as the cell), the thin outline variant is drawn instead, which is
+// what prompts use between segments of the same colour.
+CellLook lookOf(const Cell& c, bool highlight);
 
 class TermScreen {
  public:
@@ -98,6 +122,8 @@ class TermScreen {
   void clampCursor();
   void handleCsi(uint8_t final);
   void handleSgr();
+  void setFlag(uint8_t flag, bool on);
+  bool extendedColourIsLight(int& i) const;  // advances i past the colour
   void handleMode(bool set);
   void handleEsc(uint8_t b);
   int param(int i, int def) const;

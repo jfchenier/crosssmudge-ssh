@@ -66,6 +66,34 @@ Any keyboard source works: a paired Bluetooth LE keyboard (see
 or a USB serial app on a phone through the pogo adapter). Arrows, Ctrl, Alt, Esc, Tab, Home/End, PgUp/PgDn and F1-F12 are
 sent as xterm sequences.
 
+## Screen and text size
+
+The host list has two more rows: **Screen** (Landscape, Landscape flipped,
+Portrait, Portrait flipped) and **Text size** (Small, Medium, Large). Confirm
+on a row steps to the next choice. During a session a keyboard can change
+them too, and the server is told the new size (programs like vim and tmux
+redraw to fit):
+
+| Keys | Action |
+| --- | --- |
+| Ctrl+Shift+Plus | Bigger text |
+| Ctrl+Shift+Minus | Smaller text |
+| Ctrl+Shift+R | Rotate the screen (next orientation) |
+
+The choice is saved in `/.crosssmudge/ssh/terminal.json`, for example
+`{"orientation": "portrait", "textSize": "medium"}`. Grid sizes with the
+JetBrains Mono fonts:
+
+| Text size | Font file | Landscape | Portrait |
+| --- | --- | --- | --- |
+| Small | `terminal.cpfont` | 78×19 | 46×34 |
+| Medium | `terminal-medium.cpfont` | 60×15 | 35×26 |
+| Large | `terminal-large.cpfont` | 52×12 | 31×22 |
+
+The grid keeps a few pixels clear of the panel edge so the bezel hides no
+text. A size whose font file is missing uses Small and says so in the status
+bar.
+
 ## Buttons
 
 | Button | Action |
@@ -120,31 +148,37 @@ is refused so a server can't see what you copied.
 ## Nerd Font
 
 The terminal uses a monospace Nerd Font from the SD card when it finds
-`/.crosssmudge/fonts/terminal.cpfont`, so prompts like Starship, Powerlevel10k
-or oh-my-posh show their icons, Powerline arrows, box drawing and braille
-graphs. Without the file it falls back to the built-in font.
+`/.crosssmudge/fonts/terminal.cpfont` (and `terminal-medium.cpfont`,
+`terminal-large.cpfont` for the bigger text sizes), so prompts like Starship,
+Powerlevel10k or oh-my-posh show their icons, Powerline arrows, box drawing
+and braille graphs. Without the file it falls back to the built-in font.
 
 Build the file with:
 
 ```sh
 pip install -r lib/EpdFont/scripts/requirements.txt
-scripts/build-terminal-font.sh            # JetBrains Mono Nerd Font, size 8
-scripts/build-terminal-font.sh out Hack 8 # any Nerd Fonts release name
+scripts/build-terminal-font.sh                   # JetBrains Mono Nerd Font, sizes 8, 10, 12
+scripts/build-terminal-font.sh out Hack 8 10 12  # any Nerd Fonts release name and sizes
 ```
 
-Copy `build/terminal-font/terminal.cpfont` to `/.crosssmudge/fonts/` on the SD
-card (USB, the web file manager or the serial transfer). Size 8 gives 10 px
-cells, which is 80×20 in landscape; size 9 gives about 71 columns. The font
-keeps its own licence (OFL-1.1 for JetBrains Mono), copied next to it.
+Copy the three `.cpfont` files from `build/terminal-font/` to
+`/.crosssmudge/fonts/` on the SD card (USB, the web file manager or the serial
+transfer). Size 8 gives 10 px cells (78 columns in landscape), 10 gives 13 px
+and 12 gives 15 px. The font keeps its own licence (OFL-1.1 for JetBrains
+Mono), copied next to it.
 
 Icons are one cell wide (the "Mono" build of each Nerd Font). Emoji and CJK
 wide characters are not supported.
 
 ## Limits
 
-- 80×20 characters in landscape with the Nerd Font, 80×22 with the built-in
-  font. The built-in font is not monospace, so wide glyphs (M, W, @) overlap
+- The built-in font is not monospace, so wide glyphs (M, W, @) overlap
   slightly.
-- No colours. Bold, underline and inverse are shown.
+- Colours are one bit. A dark background colour fills the cell (text on it is
+  white), white and light grey backgrounds do not; foreground colours are
+  ignored for text. Powerline separators are inked in their own colour, so
+  prompt segments show as black pills with rounded or pointed ends; between
+  two segments of the same ink, and around light segments, the thin outline
+  separator is drawn instead. Bold, underline and inverse are shown.
 - The screen updates at most about 8 times a second and does a full refresh
   every 40 updates.

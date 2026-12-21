@@ -2,6 +2,28 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <utility>
+
+namespace {
+
+// Backgrounds at least this bright (0-255 luma) are drawn as the page, so
+// "black on white" highlights do not turn into solid blocks.
+constexpr int kLightLuma = 200;
+
+// xterm 256-colour index: is it white or a very light grey?
+bool isLightIndex(int n) {
+  if (n == 7 || n == 15) return true;         // white, bright white
+  if (n >= 232 && n <= 255) return n >= 252;  // greyscale ramp
+  if (n >= 16 && n <= 231) {                  // 6x6x6 cube
+    static constexpr int kLevel[6] = {0, 95, 135, 175, 215, 255};
+    const int c = n - 16;
+    const int r = kLevel[c / 36], g = kLevel[(c / 6) % 6], b = kLevel[c % 6];
+    return r * 299 + g * 587 + b * 114 >= kLightLuma * 1000;
+  }
+  return false;
+}
+
+}  // namespace
 
 namespace term {
 
@@ -28,6 +50,29 @@ void appendUtf8(std::string& out, uint32_t cp) {
 }
 
 }  // namespace
+
+CellLook lookOf(const Cell& c, bool highlight) {
+  bool bgDark = (c.attr & ATTR_BG) != 0;
+  bool fgDark = (c.attr & ATTR_FG_LIGHT) == 0;
+  if (c.attr & ATTR_INVERSE) std::swap(bgDark, fgDark);
+
+  CellLook look;
+  look.ch = c.ch;
+  look.filled = bgDark;
+  look.glyphBlack = !bgDark;
+  if (c.ch >= 0xE0B0 && c.ch <= 0xE0D7 && fgDark != bgDark) {
+    look.glyphBlack = fgDark;
+  } else if (c.ch >= 0xE0B0 && c.ch <= 0xE0BF && (c.ch & 1) == 0) {
+    look.ch = c.ch + 1;  // solid separator on its own colour: thin variant
+  } else if (c.ch >= 0xE0C0 && c.ch <= 0xE0D7) {
+    look.ch = ' ';  // flames, pixels, ...: no outline variant, leave a gap
+  }
+  if (highlight) {
+    look.filled = !look.filled;
+    look.glyphBlack = !look.glyphBlack;
+  }
+  return look;
+}
 
 TermScreen::TermScreen(int cols, int rows, int scrollbackLines)
     : cols_(std::max(1, cols)), rows_(std::max(1, rows)), scrollbackMax_(std::max(0, scrollbackLines)) {
@@ -175,7 +220,8 @@ void TermScreen::clearRange(int from, int to) {
   auto& s = screen();
   from = std::max(0, from);
   to = std::min(to, cols_ * rows_);
-  for (int i = from; i < to; i++) s[static_cast<size_t>(i)] = Cell{' ', static_cast<uint8_t>(attr_ & ATTR_INVERSE)};
+  for (int i = from; i < to; i++)
+    s[static_cast<size_t>(i)] = Cell{' ', static_cast<uint8_t>(attr_ & (ATTR_INVERSE | ATTR_BG))};
   for (int r = from / cols_; r <= (to - 1) / cols_ && r < rows_; r++) markDirty(r);
 }
 
@@ -260,6 +306,29 @@ void TermScreen::setAltScreen(bool on) {
   markAllDirty();
 }
 
+void TermScreen::setFlag(uint8_t flag, bool on) {
+  if (on) {
+    attr_ |= flag;
+  } else {
+    attr_ &= static_cast<uint8_t>(~flag);
+  }
+}
+
+bool TermScreen::extendedColourIsLight(int& i) const {
+  // "38;5;n" / "48;5;n" (256 colours) or "38;2;r;g;b" / "48;2;r;g;b".
+  if (i + 2 < paramCount_ && params_[i + 1] == 5) {
+    i += 2;
+    return isLightIndex(params_[i]);
+  }
+  if (i + 4 < paramCount_ && params_[i + 1] == 2) {
+    const int luma = params_[i + 2] * 299 + params_[i + 3] * 587 + params_[i + 4] * 114;  // Rec. 601, per mille
+    i += 4;
+    return luma >= kLightLuma * 1000;
+  }
+  i = paramCount_;  // malformed: ignore the rest
+  return false;
+}
+
 void TermScreen::handleSgr() {
   if (paramCount_ == 0) {
     attr_ = ATTR_NONE;
@@ -267,6 +336,14 @@ void TermScreen::handleSgr() {
   }
   for (int i = 0; i < paramCount_; i++) {
     const int p = params_[i];
+    if ((p >= 30 && p <= 37) || (p >= 90 && p <= 97)) {
+      setFlag(ATTR_FG_LIGHT, isLightIndex(p >= 90 ? p - 90 + 8 : p - 30));
+      continue;
+    }
+    if ((p >= 40 && p <= 47) || (p >= 100 && p <= 107)) {
+      setFlag(ATTR_BG, !isLightIndex(p >= 100 ? p - 100 + 8 : p - 40));
+      continue;
+    }
     switch (p) {
       case 0:
         attr_ = ATTR_NONE;
@@ -290,12 +367,19 @@ void TermScreen::handleSgr() {
         attr_ &= static_cast<uint8_t>(~ATTR_INVERSE);
         break;
       case 38:
+        setFlag(ATTR_FG_LIGHT, extendedColourIsLight(i));
+        break;
+      case 39:
+        setFlag(ATTR_FG_LIGHT, false);
+        break;
       case 48:
-        // Extended colour: skip "5;n" or "2;r;g;b".
-        if (i + 1 < paramCount_) i += params_[i + 1] == 5 ? 2 : (params_[i + 1] == 2 ? 4 : 0);
+        setFlag(ATTR_BG, !extendedColourIsLight(i));
+        break;
+      case 49:
+        setFlag(ATTR_BG, false);
         break;
       default:
-        break;  // colours are ignored on a 1-bit screen
+        break;
     }
   }
 }
