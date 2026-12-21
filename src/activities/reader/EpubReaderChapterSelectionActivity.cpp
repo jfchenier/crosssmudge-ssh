@@ -254,9 +254,9 @@ void EpubReaderChapterSelectionActivity::scanToc(const fui::DrawTarget& target, 
         fui::TextStyle wrapped = labelStyle;
         wrapped.maxLines = MAX_TITLE_LINES;
         const int lineHeight = target.lineHeight(labelStyle.font);
-        const int lines =
-            lineHeight > 0 ? fui::measureWrappedText(target, label.c_str(), wrapped, labelWidth).height / lineHeight
-                           : MAX_TITLE_LINES;
+        const int lines = lineHeight > 0
+                              ? fui::measureWrappedText(target, label.c_str(), wrapped, labelWidth).height / lineHeight
+                              : MAX_TITLE_LINES;
         rowLines = static_cast<uint8_t>(std::clamp(lines, 2, static_cast<int>(MAX_TITLE_LINES)));
       }
     }
