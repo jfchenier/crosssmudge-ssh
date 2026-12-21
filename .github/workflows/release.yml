@@ -54,16 +54,22 @@ jobs:
         include:
           - environment: default
             firmware: firmware-x3-x4
+            chip: esp32c3
           - environment: sticky
             firmware: firmware-sticky
+            chip: esp32s3
           - environment: x4-pro
             firmware: firmware-x4-pro
+            chip: esp32s3
           - environment: x4-classic
             firmware: firmware-x4-classic
+            chip: esp32s3
+          # Picco keeps its vendor bootloader and partition table, so it gets no full image.
           - environment: picco
             firmware: firmware-picco
           - environment: eego_a4
             firmware: firmware-eego_a4
+            chip: esp32s3
     steps:
       - uses: actions/checkout@v6
         with:
@@ -106,6 +112,22 @@ jobs:
             --elf "$build/firmware.elf" --partitions "$build/partitions.bin" \
             --bootloader "$build/bootloader.bin"
 
+      # One image with bootloader, partition table and app, flashed at 0x0 by
+      # tools that take a single file (web and phone flashers). It erases the
+      # NVS area, so it is for first installs; updates use the firmware file.
+      # Named flash-* so the OTA asset match (firmware-<device>-*) never picks it.
+      - name: Build full flash image
+        if: matrix.chip != ''
+        env:
+          RELEASE_VERSION: ${{ needs.prepare-release.outputs.release_version }}
+        run: |
+          BUILD="$PWD/.pio/build/${{ matrix.environment }}"
+          FULL="${{ matrix.firmware }}"
+          FULL="$BUILD/flash-${FULL#firmware-}-full-v$RELEASE_VERSION.bin"
+          pio pkg exec -p tool-esptoolpy -- esptool --chip ${{ matrix.chip }} merge-bin -o "$FULL" \
+            0x0 "$BUILD/bootloader.bin" 0x8000 "$BUILD/partitions.bin" \
+            0x10000 "$BUILD/${{ matrix.firmware }}-v$RELEASE_VERSION.bin"
+
       - name: Upload firmware artifact
         uses: actions/upload-artifact@v7
         with:
@@ -113,6 +135,16 @@ jobs:
           path: |
             .pio/build/${{ matrix.environment }}/${{ matrix.firmware }}-v${{ needs.prepare-release.outputs.release_version }}.bin
             .pio/build/${{ matrix.environment }}/${{ matrix.firmware }}-v${{ needs.prepare-release.outputs.release_version }}.bin.provenance.json
+          if-no-files-found: error
+
+      # Its own artifact: the release job verifies that release-firmware holds
+      # exactly one app image per device.
+      - name: Upload full flash image
+        if: matrix.chip != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-full-flash-${{ matrix.environment }}
+          path: .pio/build/${{ matrix.environment }}/flash-*-full-v${{ needs.prepare-release.outputs.release_version }}.bin
           if-no-files-found: error
 
       - name: Upload matching firmware symbols
@@ -185,6 +217,13 @@ jobs:
         run: |
           python3 scripts/verify_release_firmware.py verify \
             --source "$SOURCE_COMMIT" --directory release-firmware --suffix "v$RELEASE_VERSION"
+
+      - name: Download full flash images
+        uses: actions/download-artifact@v7
+        with:
+          pattern: release-full-flash-*
+          merge-multiple: true
+          path: release-full-flash
 
       - name: Generate release catalog
         run: |
@@ -260,3 +299,4 @@ jobs:
             release-firmware/firmware-x4-classic-v${{ env.RELEASE_VERSION }}.bin
             release-firmware/firmware-picco-v${{ env.RELEASE_VERSION }}.bin
             release-firmware/firmware-eego_a4-v${{ env.RELEASE_VERSION }}.bin
+            release-full-flash/flash-*-full-v${{ env.RELEASE_VERSION }}.bin
