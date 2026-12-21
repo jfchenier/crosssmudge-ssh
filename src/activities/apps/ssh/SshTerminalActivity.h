@@ -62,6 +62,7 @@ class SshTerminalActivity : public Activity {
   bool loadTerminalFont();
   void unloadTerminalFont();
   void drawTerminalContents();
+  void drawDisconnectedBanner();
 
   // Copy mode and paste.
   void enterCopyMode();
@@ -93,8 +94,9 @@ class SshTerminalActivity : public Activity {
   std::unique_ptr<term::TermScreen> screen_;
   std::mutex screenMutex_;  // the render task reads screen_ while loop() writes it
   bool copyMode_ = false;
-  bool capsShown_ = false;  // Caps Lock state drawn in the status bar
-  int copyLine_ = 0;  // TermScreen history line / column
+  bool capsShown_ = false;                                     // Caps Lock state drawn in the status bar
+  TermBackend::State loggedState_ = TermBackend::State::Idle;  // last state logged / bannered
+  int copyLine_ = 0;                                           // TermScreen history line / column
   int copyCol_ = 0;
   int anchorLine_ = -1;  // -1 = no mark yet
   int anchorCol_ = 0;
