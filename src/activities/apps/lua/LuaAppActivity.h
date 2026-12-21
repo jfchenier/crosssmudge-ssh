@@ -8,6 +8,7 @@
 #include "KeyInput.h"
 #include "MappedInputManager.h"
 #include "activities/Activity.h"
+#include "activities/apps/lua/AppPermissions.h"
 #include "activities/apps/lua/LuaRunner.h"
 #include "activities/network/WifiSelectionActivity.h"
 #include "components/UITheme.h"
@@ -43,6 +44,16 @@ class LuaAppActivity : public Activity {
       return;
     }
 
+    // Device permissions are asked for before any of the app's code runs.
+    pendingPermissions_ = app_permissions::missing(appId_, runner_->permissions());
+    if (!pendingPermissions_.empty()) {
+      requestUpdate();
+      return;
+    }
+    startApp();
+  }
+
+  void startApp() {
     std::string scriptPath = appDir_ + "/" + entryScript_;
     if (!runner_->loadScript(scriptPath)) {
       renderError(runner_->getErrorMessage().c_str());
@@ -67,6 +78,17 @@ class LuaAppActivity : public Activity {
   void loop() override {
     if (!runner_ || runner_->shouldExit()) {
       finish();
+      return;
+    }
+
+    if (!pendingPermissions_.empty()) {
+      if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
+        app_permissions::allow(appId_, pendingPermissions_);
+        pendingPermissions_.clear();
+        startApp();
+      } else if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
+        finish();
+      }
       return;
     }
 
@@ -201,6 +223,10 @@ class LuaAppActivity : public Activity {
 
   void render(RenderLock&& lock) override {
     if (!runner_) return;
+    if (!pendingPermissions_.empty()) {
+      renderPermissionPrompt();
+      return;
+    }
     if (runner_->hasError()) {
       renderError(runner_->getErrorMessage().c_str());
       return;
@@ -253,6 +279,41 @@ class LuaAppActivity : public Activity {
   std::unique_ptr<ink::LuaRunner> runner_;
   std::mutex luaMutex_;
   GfxRenderer::Orientation initialOrientation_ = GfxRenderer::Orientation::Portrait;
+  std::vector<std::string> pendingPermissions_;  // asked for, not allowed yet
+
+  void renderPermissionPrompt() {
+    renderer.setOrientation(initialOrientation_);
+    const int w = renderer.getScreenWidth();
+    const auto& m = UITheme::getInstance().getMetrics();
+    renderer.clearScreen();
+    GUI.drawHeader(renderer, Rect{0, m.topPadding, w, m.headerHeight}, appName_.c_str(), "Permissions");
+
+    int y = m.topPadding + m.headerHeight + 30;
+    const int lh = renderer.getLineHeight(UI_12_FONT_ID);
+    for (const auto& line : renderer.wrappedText(UI_12_FONT_ID, "This app asks to:", w - 64, 2)) {
+      renderer.drawText(UI_12_FONT_ID, 32, y, line.c_str(), true, EpdFontFamily::BOLD);
+      y += lh + 4;
+    }
+    y += 10;
+    for (const auto& perm : pendingPermissions_) {
+      const std::string text = std::string("- ") + app_permissions::describe(perm);
+      for (const auto& line : renderer.wrappedText(UI_12_FONT_ID, text.c_str(), w - 72, 3)) {
+        renderer.drawText(UI_12_FONT_ID, 36, y, line.c_str(), true);
+        y += lh + 2;
+      }
+      y += 10;
+    }
+    y += 10;
+    const char* note = "Allow only apps you trust. Your answer is remembered for this app.";
+    for (const auto& line : renderer.wrappedText(SMALL_FONT_ID, note, w - 64, 3)) {
+      renderer.drawText(SMALL_FONT_ID, 32, y, line.c_str(), true);
+      y += renderer.getLineHeight(SMALL_FONT_ID) + 2;
+    }
+
+    const auto labels = mappedInput.mapLabels("Deny", "Allow", "", "");
+    GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
+    renderer.displayBuffer();
+  }
 
   void renderError(const char* msg) {
     renderer.setOrientation(initialOrientation_);
