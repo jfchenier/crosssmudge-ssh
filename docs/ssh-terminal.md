@@ -68,9 +68,13 @@ sent as xterm sequences.
 
 ## Screen and text size
 
-The host list has two more rows: **Screen** (Landscape, Landscape flipped,
-Portrait, Portrait flipped) and **Text size** (Small, Medium, Large). Confirm
-on a row steps to the next choice. During a session a keyboard can change
+The host list has three more rows: **Screen** (Landscape, Landscape flipped,
+Portrait, Portrait flipped), **Text size** (Small, Medium, Large) and
+**Button hints** (On, Off). Confirm on a row steps to the next choice. With
+button hints on, labels for the four front buttons are drawn along their edge
+of the panel during a session, and change with the state (copy mode, a
+closed session, Right pressed once). The grid is a few columns or rows
+smaller to make room. During a session a keyboard can change
 them too, and the server is told the new size (programs like vim and tmux
 redraw to fit):
 
@@ -81,8 +85,8 @@ redraw to fit):
 | Ctrl+Shift+R | Rotate the screen (next orientation) |
 
 The choice is saved in `/.crosssmudge/ssh/terminal.json`, for example
-`{"orientation": "portrait", "textSize": "medium"}`. Grid sizes with the
-JetBrains Mono fonts:
+`{"orientation": "portrait", "textSize": "medium", "buttonHints": true}`.
+Grid sizes with the JetBrains Mono fonts, without button hints:
 
 | Text size | Font file | Landscape | Portrait |
 | --- | --- | --- | --- |
