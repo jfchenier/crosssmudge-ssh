@@ -124,6 +124,7 @@ inline esp_sleep_wakeup_cause_t esp_sleep_get_wakeup_cause() { return ESP_SLEEP_
 #include "components/UITheme.h"
 #include "components/icons/tablerFilledIcons.h"
 #include "fontIds.h"
+#include "input/BleKeyboardService.h"
 #include "network/UsbSerialFileTransfer.h"
 #include "platform/UsbSerialJtagHandoff.h"
 #include "util/PluginBundle.h"
@@ -1986,6 +1987,8 @@ void loop() {
 #ifdef SIMULATOR
   simulatorHomeKeyInput.update();
 #endif
+  blekbd::loop(millis());
+  if (blekbd::radioOn()) powerManager.setPowerSaving(false);  // BLE needs a steady CPU clock
   if (activityManager.requiresExclusiveStorageLoop()) {
     // USB Drive owns the USB PHY and raw SD card. Keep the normal serial
     // transfer handler suspended with the other filesystem users.
@@ -2001,7 +2004,7 @@ void loop() {
     } else {
       // No host is active, so a slower loop is safe. The activity itself times
       // out the raw-storage handoff rather than entering deep sleep detached.
-      powerManager.setPowerSaving(true);
+      powerManager.setPowerSaving(!blekbd::radioOn());
       delay(50);
     }
     return;
@@ -2329,7 +2332,7 @@ void loop() {
   } else {
     if (millis() - lastActivityTime >= HalPowerManager::IDLE_POWER_SAVING_MS) {
       // If we've been inactive for a while, increase the delay to save power
-      powerManager.setPowerSaving(true);  // Lower CPU frequency after extended inactivity
+      powerManager.setPowerSaving(!blekbd::radioOn());  // Lower CPU frequency after extended inactivity
       waitForInput(50);
     } else {
       // Short delay to prevent tight loop while still being responsive
