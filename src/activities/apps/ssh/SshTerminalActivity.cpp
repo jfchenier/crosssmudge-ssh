@@ -5,11 +5,13 @@
 #include <I18n.h>
 #include <KeyEncoder.h>
 #include <KeyInput.h>
+#include <KeyVault.h>
 #include <Logging.h>
 #include <SdCardFont.h>
 
 #include <algorithm>
 
+#include "SshKeyStore.h"
 #include "activities/network/WifiSelectionActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
@@ -17,10 +19,8 @@
 #include "network/WifiUtils.h"
 #include "util/Clipboard.h"
 #include "util/MemoryStats.h"
-
 #if CROSSSMUDGE_APP_CAP_SSH
 #include "SshBackend.h"
-#include "SshKeyStore.h"
 #endif
 
 namespace {
@@ -70,6 +70,10 @@ void SshTerminalActivity::onEnter() {
 
 void SshTerminalActivity::onExit() {
   endSession();
+  SshKeyStore::lock();  // the decrypted key never outlives the SSH Terminal
+  keyvault::wipe(passInput_);
+  keyvault::wipe(passOld_);
+  keyvault::wipe(passNew_);
   unloadTerminalFont();
   keyinput::setCaptureEnabled(false);
   renderer.setOrientation(initialOrientation_);
@@ -94,6 +98,18 @@ void SshTerminalActivity::reloadProfiles() {
 
 void SshTerminalActivity::connect(const SshProfile& profile, const std::string& password) {
   active_ = profile;
+  // The device key needs a passphrase: make one with a new key, or unlock it.
+  if (password.empty()) {
+    const auto keyState = SshKeyStore::state();
+    if (keyState == SshKeyStore::State::None) {
+      askPassphrase(PassPurpose::Create, true);
+      return;
+    }
+    if (keyState == SshKeyStore::State::Encrypted && !SshKeyStore::isUnlocked()) {
+      askPassphrase(PassPurpose::Unlock, true);
+      return;
+    }
+  }
 #if !defined(SIMULATOR)
   if (!hasActiveStationWifiConnection()) {
     usedWifi_ = true;
@@ -118,13 +134,10 @@ void SshTerminalActivity::startSession(const SshProfile& profile, const std::str
   layoutTerminal();
 
 #if CROSSSMUDGE_APP_CAP_SSH
-  std::string error;
-  if (!SshKeyStore::ensureKey(&error)) {
-    LOG_ERR("SSH", "Device key: %s", error.c_str());
-  }
   const std::string known =
       Storage.exists(SshFiles::kKnownHosts) ? std::string(Storage.readFile(SshFiles::kKnownHosts).c_str()) : "";
-  backend_ = std::make_unique<SshBackend>(profile, password, known, screen_->cols(), screen_->rows());
+  backend_ = std::make_unique<SshBackend>(profile, password, SshKeyStore::unlockedKey(), known, screen_->cols(),
+                                          screen_->rows());
 #else
   (void)profile;
   (void)password;
@@ -228,6 +241,9 @@ void SshTerminalActivity::loop() {
     case Mode::Password:
       loopPassword();
       break;
+    case Mode::Passphrase:
+      loopPassphrase();
+      break;
     case Mode::Terminal:
       loopTerminal();
       break;
@@ -235,6 +251,7 @@ void SshTerminalActivity::loop() {
 }
 
 void SshTerminalActivity::loopList() {
+  SshKeyStore::lockIfIdle();
   const int count = static_cast<int>(profiles_.size()) + 1;  // + "Device key"
   int move = 0;
   bool open = false;
@@ -269,32 +286,194 @@ void SshTerminalActivity::loopList() {
   if (!open) return;
 
   if (selected_ == static_cast<int>(profiles_.size())) {
-#if CROSSSMUDGE_APP_CAP_SSH
-    std::string error;
-    publicKey_ = SshKeyStore::ensureKey(&error) ? SshKeyStore::publicKeyLine() : "Key error: " + error;
-#else
-    publicKey_ = "SSH is not built into this firmware (simulator).";
-#endif
-    mode_ = Mode::ShowKey;
-    requestUpdate();
+    if (SshKeyStore::state() == SshKeyStore::State::None) {
+      askPassphrase(PassPurpose::Create, false);
+    } else {
+      showDeviceKey();
+    }
     return;
   }
   lastStatus_.clear();
   connect(profiles_[static_cast<size_t>(selected_)], "");
 }
 
+void SshTerminalActivity::showDeviceKey() {
+  publicKey_ = SshKeyStore::publicKeyLine();
+  if (publicKey_.empty()) publicKey_ = "The device key could not be read.";
+  mode_ = Mode::ShowKey;
+  requestUpdate();
+}
+
 void SshTerminalActivity::loopShowKey() {
   keyinput::KeyEvent ev;
   bool back = false;
+  bool passphrase = false;
   while (keyinput::poll(ev)) {
-    if (ev.key == keyinput::Key::Escape || ev.key == keyinput::Key::Enter) back = true;
+    if (ev.key == keyinput::Key::Escape) back = true;
+    if (ev.key == keyinput::Key::Enter) passphrase = true;
   }
-  if (mappedInput.wasReleased(MappedInputManager::Button::Back) ||
-      mappedInput.wasReleased(MappedInputManager::Button::Confirm))
-    back = true;
+  if (mappedInput.wasReleased(MappedInputManager::Button::Back)) back = true;
+  if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) passphrase = true;
   if (back) {
     mode_ = Mode::List;
     requestUpdate();
+  } else if (passphrase) {
+    const bool plain = SshKeyStore::state() == SshKeyStore::State::Plain;
+    askPassphrase(plain ? PassPurpose::Protect : PassPurpose::Change, false);
+  }
+}
+
+void SshTerminalActivity::askPassphrase(PassPurpose purpose, bool connectAfter) {
+  passPurpose_ = purpose;
+  passConnectAfter_ = connectAfter;
+  passStep_ = purpose == PassPurpose::Unlock   ? PassStep::Unlock
+              : purpose == PassPurpose::Change ? PassStep::Old
+                                               : PassStep::New;
+  keyvault::wipe(passInput_);
+  keyvault::wipe(passOld_);
+  keyvault::wipe(passNew_);
+  passMessage_.clear();
+  passBusySince_ = 0;
+  mode_ = Mode::Passphrase;
+  requestUpdate();
+}
+
+void SshTerminalActivity::leavePassphrase() {
+  keyvault::wipe(passInput_);
+  keyvault::wipe(passOld_);
+  keyvault::wipe(passNew_);
+  passBusySince_ = 0;
+  mode_ = Mode::List;
+  requestUpdate();
+}
+
+void SshTerminalActivity::loopPassphrase() {
+  if (passBusySince_ != 0) {
+    // Let "Working..." reach the screen before the ~1 s key derivation.
+    if (millis() - passBusySince_ >= 600) submitPassphrase();
+    return;
+  }
+  keyinput::KeyEvent ev;
+  bool changed = false;
+  while (keyinput::poll(ev)) {
+    if (ev.key == keyinput::Key::Enter) {
+      if (passStep_ == PassStep::New && passInput_.size() < SshKeyStore::kMinPassphrase) {
+        passMessage_ = "Use at least " + std::to_string(SshKeyStore::kMinPassphrase) + " characters.";
+        keyvault::wipe(passInput_);
+        changed = true;
+        continue;
+      }
+      if (passStep_ == PassStep::New) {
+        passNew_ = passInput_;
+        keyvault::wipe(passInput_);
+        passStep_ = PassStep::Confirm;
+        passMessage_.clear();
+        requestUpdate();
+        return;
+      }
+      passBusySince_ = millis();
+      if (passBusySince_ == 0) passBusySince_ = 1;
+      requestUpdate();
+      return;
+    }
+    if (ev.key == keyinput::Key::Escape) {
+      leavePassphrase();
+      return;
+    }
+    if (ev.key == keyinput::Key::Backspace && !passInput_.empty()) {
+      passInput_.pop_back();
+      changed = true;
+    } else if (ev.key == keyinput::Key::Char && !(ev.modifiers & keyinput::MOD_CTRL)) {
+      char utf8[5];
+      passInput_.append(utf8, static_cast<size_t>(keyinput::encodeUtf8(ev.codepoint, utf8)));
+      changed = true;
+    }
+  }
+  if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
+    leavePassphrase();
+    return;
+  }
+  if (changed) requestUpdate();
+}
+
+void SshTerminalActivity::submitPassphrase() {
+  passBusySince_ = 0;
+  auto unlockMessage = [](SshKeyStore::Unlock r) -> std::string {
+    switch (r) {
+      case SshKeyStore::Unlock::WrongPassphrase:
+        return "Wrong passphrase. Try again.";
+      case SshKeyStore::Unlock::Wait:
+        return "Too many wrong tries. Wait " + std::to_string((SshKeyStore::retryWaitMs() + 999) / 1000) +
+               " s, then try again.";
+      case SshKeyStore::Unlock::Corrupt:
+        return "The stored key is damaged and can't be used.";
+      case SshKeyStore::Unlock::NoKey:
+        return "There is no device key yet.";
+      default:
+        return "";
+    }
+  };
+
+  if (passStep_ == PassStep::Unlock || passStep_ == PassStep::Old) {
+    const auto r = SshKeyStore::unlock(passInput_);
+    if (r != SshKeyStore::Unlock::Ok) {
+      keyvault::wipe(passInput_);
+      passMessage_ = unlockMessage(r);
+      requestUpdate();
+      return;
+    }
+    if (passStep_ == PassStep::Old) {
+      passOld_ = passInput_;
+      keyvault::wipe(passInput_);
+      passStep_ = PassStep::New;
+      passMessage_.clear();
+      requestUpdate();
+      return;
+    }
+    keyvault::wipe(passInput_);
+    if (passConnectAfter_) {
+      mode_ = Mode::List;
+      connect(active_, "");
+    } else {
+      leavePassphrase();
+    }
+    return;
+  }
+
+  // Confirm step: the two new entries must match.
+  if (passInput_ != passNew_) {
+    keyvault::wipe(passInput_);
+    keyvault::wipe(passNew_);
+    passStep_ = PassStep::New;
+    passMessage_ = "The two entries were different. Type the new passphrase again.";
+    requestUpdate();
+    return;
+  }
+  keyvault::wipe(passInput_);
+  std::string error;
+  bool ok = false;
+  if (passPurpose_ == PassPurpose::Create) {
+    ok = SshKeyStore::create(passNew_, &error);
+  } else if (passPurpose_ == PassPurpose::Protect) {
+    ok = SshKeyStore::protect(passNew_, &error);
+  } else {
+    const auto r = SshKeyStore::change(passOld_, passNew_);
+    ok = r == SshKeyStore::Unlock::Ok;
+    if (!ok) error = unlockMessage(r);
+  }
+  keyvault::wipe(passOld_);
+  keyvault::wipe(passNew_);
+  if (!ok) {
+    passMessage_ = error.empty() ? "Could not save the key." : error;
+    passStep_ = passPurpose_ == PassPurpose::Change ? PassStep::Old : PassStep::New;
+    requestUpdate();
+    return;
+  }
+  if (passConnectAfter_) {
+    mode_ = Mode::List;
+    connect(active_, "");
+  } else {
+    showDeviceKey();
   }
 }
 
@@ -341,6 +520,7 @@ void SshTerminalActivity::loopTerminal() {
   }
 
   bool dirty = false;
+  SshKeyStore::touch();  // a session counts as use for the idle lock
   if (blekbd::capsLock() != capsShown_) {
     capsShown_ = blekbd::capsLock();
     dirty = true;
@@ -706,6 +886,9 @@ void SshTerminalActivity::render(RenderLock&&) {
     case Mode::Password:
       renderPassword();
       break;
+    case Mode::Passphrase:
+      renderPassphrase();
+      break;
     case Mode::Terminal:
       renderTerminal();
       break;
@@ -773,14 +956,60 @@ void SshTerminalActivity::renderShowKey() {
     y += lh;
   }
   y += 16;
-  for (const auto& line :
-       renderer.wrappedText(SMALL_FONT_ID,
-                            "The same line is in /.crosssmudge/ssh/id_ed25519.pub on the SD card. Use a "
-                            "dedicated account with limited rights: the private key is stored unencrypted.",
-                            w - 48, 6)) {
+  const bool plain = SshKeyStore::state() == SshKeyStore::State::Plain;
+  const char* note =
+      plain ? "The same line is in /.crosssmudge/ssh/id_ed25519.pub on the SD card. The private key has NO "
+              "passphrase yet: press Confirm to add one."
+            : "The same line is in /.crosssmudge/ssh/id_ed25519.pub on the SD card. The private key stays in "
+              "internal flash, encrypted with your passphrase. Use it with a limited account on the server.";
+  for (const auto& line : renderer.wrappedText(SMALL_FONT_ID, note, w - 48, 6)) {
     renderer.drawText(SMALL_FONT_ID, 24, y, line.c_str(), true);
     y += lh;
   }
+  const auto labels = mappedInput.mapLabels(tr(STR_BACK), plain ? "Protect" : "Change", "", "");
+  GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
+  renderer.displayBuffer();
+}
+
+void SshTerminalActivity::renderPassphrase() {
+  const auto& m = UITheme::getInstance().getMetrics();
+  const int w = renderer.getScreenWidth();
+  renderer.clearScreen();
+  const char* subtitle = passPurpose_ == PassPurpose::Unlock    ? "Unlock"
+                         : passPurpose_ == PassPurpose::Change  ? "Change passphrase"
+                         : passPurpose_ == PassPurpose::Protect ? "Add a passphrase"
+                                                                : "New key";
+  GUI.drawHeader(renderer, Rect{0, m.topPadding, w, m.headerHeight}, "Device key", subtitle);
+  int y = m.topPadding + m.headerHeight + 30;
+  const char* prompt = passStep_ == PassStep::Unlock ? "Type the device key passphrase, then Enter."
+                       : passStep_ == PassStep::Old  ? "Type the current passphrase, then Enter."
+                       : passStep_ == PassStep::New  ? "Choose a passphrase (6 characters or more), then Enter."
+                                                     : "Type the new passphrase again, then Enter.";
+  const int lh = renderer.getLineHeight(UI_12_FONT_ID);
+  for (const auto& line : renderer.wrappedText(UI_12_FONT_ID, prompt, w - 48, 3)) {
+    renderer.drawText(UI_12_FONT_ID, 24, y, line.c_str(), true);
+    y += lh + 4;
+  }
+  y += 16;
+  const std::string masked = passBusySince_ ? "Working..." : std::string(passInput_.size(), '*') + "_";
+  renderer.drawRect(20, y - 8, w - 40, lh + 16, true);
+  renderer.drawText(UI_12_FONT_ID, 30, y, masked.c_str(), true);
+  y += lh + 30;
+  auto note = [&](const std::string& text, bool bold) {
+    for (const auto& line : renderer.wrappedText(SMALL_FONT_ID, text.c_str(), w - 48, 6)) {
+      renderer.drawText(SMALL_FONT_ID, 24, y, line.c_str(), true, bold ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR);
+      y += renderer.getLineHeight(SMALL_FONT_ID) + 2;
+    }
+    y += 8;
+  };
+  if (!passMessage_.empty()) note(passMessage_, true);
+  if (passStep_ == PassStep::New) {
+    note(
+        "The passphrase encrypts the SSH key stored on this device. It can't be recovered: if you forget it, "
+        "you'll need a new key and to add it to your servers again.",
+        false);
+  }
+  note("Type with a keyboard. Esc or Back cancels.", false);
   const auto labels = mappedInput.mapLabels(tr(STR_BACK), "", "", "");
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
   renderer.displayBuffer();
