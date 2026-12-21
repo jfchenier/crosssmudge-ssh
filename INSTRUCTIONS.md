@@ -13,6 +13,41 @@ Work through the steps in order. Tell the owner what you are about to do before
 each step that changes this PC, and wait for their answer where a step says
 **Ask**.
 
+## First setup or update?
+
+Check first whether this PC was already set up by an earlier run of this kit:
+an `xteink` account exists and its `~/.ssh/authorized_keys` has a line ending
+in `crosssmudge` (the X4's key comment).
+
+- **First setup:** do every step.
+- **Update** (the owner flashed new firmware): steps 5 and 6 are mostly done.
+  Still do steps 1-4. If the X4's public key from step 4 differs from the
+  `crosssmudge` line in `authorized_keys`, the X4 made a new key (flashing the
+  full image erases its internal flash). In that case, replace the old line
+  with the new one, keeping the same options. Never keep both. Re-upload the
+  font only if it is missing or its size differs. Keep `hosts.json` unless an
+  address changed.
+
+## How the owner uses this server
+
+This is the setup the owner chose. Keep to it, and **ask** before changing
+any of it:
+
+- The X4 logs in to a limited `xteink` account, never an admin account. Its
+  key line turns off agent, port and X11 forwarding.
+- From that shell the owner runs `su - <their admin account>` and types that
+  account's password. They run Claude Code in tmux there.
+- The SSH server accepts keys only. Password login is off and must stay off.
+  Don't turn it on, not even "just to test".
+- The X4's key is protected by a passphrase typed on the X4 (firmware with
+  "SSH: encrypt the device key with a passphrase"). Only its public half ever
+  leaves the X4.
+
+Check that `su` works from the `xteink` account. Some systems allow `su` only
+for members of the `wheel` or `sudo` group (`pam_wheel` in
+`/etc/pam.d/su`). If it doesn't work, tell the owner what you found and
+**ask** before changing PAM or group membership.
+
 ## Ground rules
 
 - Only touch these paths on the X4's SD card: `/.crosssmudge/ssh/`,
@@ -54,7 +89,8 @@ scripts/build-terminal-font.sh            # writes build/terminal-font/terminal.
 
 Ask the owner to do these steps on the X4 and to tell you when they're done:
 
-1. Connect the X4 to the same Wi-Fi network as this PC.
+1. Flash the latest firmware if needed, and connect the X4 to the same Wi-Fi
+   network as this PC.
 2. Open **Applications → SSH Terminal → Show device key** once. With a new
    firmware this asks for a passphrase twice (a keyboard is needed), then
    creates the X4's key and writes its public half to
@@ -120,14 +156,15 @@ this PC.
 
 ## 6. Create the login account and install the key
 
-**Ask** the owner which account the X4 should log in as. Suggest a new
-non-admin account named `xteink`. Create it only if they agree.
+Use the `xteink` account. If it doesn't exist yet, **ask** before creating it
+as a standard, non-admin account. Give it a password the owner chooses, for
+local use only (SSH password login stays off), or leave it locked.
 
 Add the X4's key to that account's `~/.ssh/authorized_keys`, with options
 that block forwarding:
 
 ```
-no-agent-forwarding,no-port-forwarding,no-X11-forwarding ssh-ed25519 AAAA... crosssmudge-x4
+no-agent-forwarding,no-port-forwarding,no-X11-forwarding ssh-ed25519 AAAA... crosssmudge
 ```
 
 Use the exact key line from `x4_id_ed25519.pub` after the options.
@@ -139,9 +176,10 @@ Use the exact key line from `x4_id_ed25519.pub` after the options.
   `C:\ProgramData\ssh\administrators_authorized_keys`. That's one more reason
   to use a standard account.
 
-To check the server accepts the key type, log in from this PC with a test key
-of your own and then remove it, or confirm with
-`sshd -T | grep -i pubkeyauthentication`, which should show `yes`.
+Check that the server accepts keys and still refuses passwords. As root, run
+`sshd -T | grep -Ei "pubkeyauthentication|passwordauthentication|kbdinteractive"`.
+It should show `pubkeyauthentication yes` and the other two `no`. If password
+login is on, tell the owner; don't change it without asking.
 
 ## 7. Write hosts.json on the X4
 
@@ -220,18 +258,29 @@ Then tell them to:
 2. Open **Applications → SSH Terminal** and pick "My PC".
 3. On the first connection the X4 shows the server's fingerprint and saves it.
    Check that it matches the fingerprint above.
-4. The X4 asks for its key passphrase on the first connection after opening
-   SSH Terminal. If it still can't log in, tell you so that you can check
-   `authorized_keys` (password login may be off on this server).
+4. The X4 asks for its key passphrase the first time it connects after SSH
+   Terminal is opened. If it then can't log in, ask the owner to tell you.
+   Check the `xteink` line in `authorized_keys` against the X4's current
+   `id_ed25519.pub`, then check the server's auth log (`journalctl -u ssh`
+   or `/var/log/auth.log`).
+5. From the `xteink` shell, run `su - <admin>`, then `tmux` and `claude`.
 
-Useful for the owner: on the X4, hold Left for copy mode and hold Confirm to
-paste. The terminal reports itself as `xterm`, 80×20 with the Nerd Font.
-Prompts like Starship or oh-my-posh show their icons.
+Useful for the owner:
+- On the X4, hold Left for copy mode and hold Confirm to paste.
+- The terminal reports itself as `xterm`, 80×20 with the Nerd Font. Prompts
+  like Starship or oh-my-posh show their icons.
+- Lines copied in tmux can also reach the X4's clipboard, so the owner can
+  paste them on the device. This needs `set -g set-clipboard on` in the
+  admin account's `~/.tmux.conf`. **Ask** before you add it.
+- In SSH Terminal, Show device key → Change changes the passphrase. The
+  public key stays the same, so nothing changes on this server.
 
 To revoke the X4's access later, delete its line from `authorized_keys`, or
 remove the `xteink` account.
 
 Finish with a short summary for the owner covering:
+- whether this was a first setup or an update, and whether the key line
+  changed
 - the account used
 - this PC's IP
 - what you installed or enabled
