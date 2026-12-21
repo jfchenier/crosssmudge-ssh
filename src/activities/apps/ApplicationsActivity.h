@@ -10,6 +10,7 @@
 #include "activities/Activity.h"
 #include "activities/apps/AppSettingsActivity.h"
 #include "activities/apps/AppStoreActivity.h"
+#include "activities/apps/keyboard/BleKeyboardActivity.h"
 #include "activities/apps/lua/AppPackage.h"
 #include "activities/apps/lua/LuaAppActivity.h"
 #include "activities/apps/ssh/SshTerminalActivity.h"
@@ -186,6 +187,10 @@ class ApplicationsActivity : public Activity {
     // it with a local echo shell in place of SSH.
     visibleApps.push_back({"SSH Terminal", UIIcon::Applications,
                            [this]() { return std::make_unique<SshTerminalActivity>(renderer, mappedInput); }});
+    // Pairing, layout choice and a typing test for the BLE keyboard. The
+    // simulator shows it too, for layouts and serial typing.
+    visibleApps.push_back({"Bluetooth Keyboard", UIIcon::Settings,
+                           [this]() { return std::make_unique<BleKeyboardActivity>(renderer, mappedInput); }});
 #endif
 
     // Always append App Store and App Settings at the bottom

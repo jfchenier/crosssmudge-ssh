@@ -21,6 +21,7 @@
 #include "components/TouchRegistry.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "input/BleKeyboardService.h"
 #include "network/AppHttpClient.h"
 #include "network/WifiUtils.h"
 
@@ -361,9 +362,9 @@ int LuaRunner::l_keyboardSources(lua_State* L) {
 }
 
 int LuaRunner::l_keyboardLayout(lua_State* L) {
-  // Serial input arrives already composed by the host terminal; BLE layouts
-  // (US, Canadian French) come with the keyboard service in phase 3.
-  lua_pushstring(L, "us");
+  // The BLE keyboard layout id ("us", "fr-ca", or a custom .layout file).
+  // Serial input arrives already composed by the host terminal.
+  lua_pushstring(L, blekbd::layoutId().c_str());
   return 1;
 }
 

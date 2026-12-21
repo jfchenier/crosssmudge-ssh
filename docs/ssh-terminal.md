@@ -32,9 +32,9 @@ from that file.
 
 ## Typing
 
-Any keyboard source works: today USB serial (`pio device monitor --eol CR`,
-or a USB serial app on a phone through the pogo adapter), later a BLE
-keyboard. Arrows, Ctrl, Alt, Esc, Tab, Home/End, PgUp/PgDn and F1-F12 are
+Any keyboard source works: a paired Bluetooth LE keyboard (see
+[ble-keyboard.md](ble-keyboard.md)) or USB serial (`pio device monitor --eol CR`,
+or a USB serial app on a phone through the pogo adapter). Arrows, Ctrl, Alt, Esc, Tab, Home/End, PgUp/PgDn and F1-F12 are
 sent as xterm sequences.
 
 ## Buttons
