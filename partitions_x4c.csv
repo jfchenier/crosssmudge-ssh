@@ -1,11 +1,11 @@
 # X4 Classic layout with room for SSH and the NimBLE keyboard host.
-# The 16 MB flash is split into two 7.4 MB OTA app slots (stock: 6.25 MB) and a
-# smaller spiffs area, which the firmware does not use. Changing from the stock
-# table needs one USB flash (bootloader + partitions + app); OTA works after.
+# Same as the stock CrossPoint table (nvs, otadata and coredump unchanged) but
+# without the spiffs area, which the firmware never mounts: the space goes to
+# the two OTA app slots, 7.94 MB each instead of 6.25 MB. Changing from the
+# stock table needs one USB flash (bootloader + partitions + app); OTA works after.
 # Name,   Type, SubType, Offset,  Size, Flags
 nvs,      data, nvs,     0x9000,  0x5000,
 otadata,  data, ota,     0xe000,  0x2000,
-app0,     app,  ota_0,   0x10000, 0x760000,
-app1,     app,  ota_1,   0x770000,0x760000,
-spiffs,   data, spiffs,  0xED0000,0x120000,
+app0,     app,  ota_0,   0x10000, 0x7F0000,
+app1,     app,  ota_1,   0x800000,0x7F0000,
 coredump, data, coredump,0xFF0000,0x10000,

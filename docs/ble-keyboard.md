@@ -10,7 +10,8 @@ Classic radio, so a keyboard that only does Classic will not show up. Look for
 
 ## First install: one USB flash
 
-This build needs bigger app partitions (two 7.4 MB slots instead of 6.25 MB),
+This build needs bigger app partitions (two 7.9 MB slots instead of 6.25 MB;
+the unused spiffs area is gone),
 so going from a stock or older layout needs one flash over USB with the new
 partition table:
 
