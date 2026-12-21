@@ -20,8 +20,9 @@ each step that changes this PC, and wait for their answer where a step says
   else on the card.
 - Before you replace a file on the X4, download it first and keep the copy in
   this folder under `backup/`.
-- The X4 stores its SSH private key unencrypted. Its login must use a
-  dedicated, limited account on this PC, never an administrator or root.
+- The X4's SSH key is protected by a passphrase on the device, but treat it
+  as a device that can be lost: its login must use a dedicated, limited
+  account on this PC, never an administrator or root.
 - Keep the SSH server reachable on the local network only. Don't add router
   port forwards and don't open firewall rules to the internet.
 - Don't change the SSH server's global settings (password login, ciphers and
@@ -54,9 +55,11 @@ scripts/build-terminal-font.sh            # writes build/terminal-font/terminal.
 Ask the owner to do these steps on the X4 and to tell you when they're done:
 
 1. Connect the X4 to the same Wi-Fi network as this PC.
-2. Open **Applications → SSH Terminal → Show device key** once. This creates
-   the X4's key and writes its public half to
-   `/.crosssmudge/ssh/id_ed25519.pub`. Press Back to leave.
+2. Open **Applications → SSH Terminal → Show device key** once. With a new
+   firmware this asks for a passphrase twice (a keyboard is needed), then
+   creates the X4's key and writes its public half to
+   `/.crosssmudge/ssh/id_ed25519.pub`. If the screen says the key has no
+   passphrase yet, press **Protect** to add one. Press Back to leave.
 3. Open **File Transfer** and start the web server on the same Wi-Fi network
    (not hotspot mode). Leave this screen open until you're done. Ask the owner
    for the address it shows, for example `http://192.168.1.57/`.
@@ -217,9 +220,9 @@ Then tell them to:
 2. Open **Applications → SSH Terminal** and pick "My PC".
 3. On the first connection the X4 shows the server's fingerprint and saves it.
    Check that it matches the fingerprint above.
-4. If the X4 can't log in with its key, press Enter on the closed session to
-   type the account's password instead, and tell you so that you can check
-   `authorized_keys`.
+4. The X4 asks for its key passphrase on the first connection after opening
+   SSH Terminal. If it still can't log in, tell you so that you can check
+   `authorized_keys` (password login may be off on this server).
 
 Useful for the owner: on the X4, hold Left for copy mode and hold Confirm to
 paste. The terminal reports itself as `xterm`, 80×20 with the Nerd Font.
