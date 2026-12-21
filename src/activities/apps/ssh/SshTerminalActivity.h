@@ -1,5 +1,7 @@
 #pragma once
 
+#include <KeyEvent.h>
+
 #include <memory>
 #include <mutex>
 #include <string>
@@ -24,7 +26,14 @@ class SdCardFont;
 //   Confirm             Enter
 //   Back                Esc
 //   Left                full refresh (clears e-ink ghosting)
+//   Left, held          copy mode
+//   Confirm, held       paste the clipboard
 //   Right twice         disconnect
+//
+// Keyboard: Ctrl+Shift+C copy mode, Ctrl+Shift+V paste. In copy mode the
+// arrows (or Up/Down/Left/Right) move a cursor over the screen and history,
+// Space or Confirm marks the start, Enter or Confirm again copies, Esc or Back
+// leaves. Programs on the server can also copy with OSC 52 (tmux, vim).
 class SshTerminalActivity : public Activity {
  public:
   SshTerminalActivity(GfxRenderer& renderer, MappedInputManager& mappedInput);
@@ -54,6 +63,17 @@ class SshTerminalActivity : public Activity {
   void unloadTerminalFont();
   void drawTerminalContents();
 
+  // Copy mode and paste.
+  void enterCopyMode();
+  void handleCopyKey(const keyinput::KeyEvent& ev, bool& dirty);
+  void moveCopyCursor(int dLine, int dCol);
+  void copySelection();
+  void pasteClipboard();
+  bool inSelection(int line, int col) const;
+  // Short message in the status bar in place of the connection status (copy
+  // mode hints, "Copied ..."). Shown for a few seconds, or all through copy mode.
+  void setNotice(const std::string& text);
+
   void renderList();
   void renderShowKey();
   void renderPassword();
@@ -72,6 +92,16 @@ class SshTerminalActivity : public Activity {
   std::unique_ptr<TermBackend> backend_;
   std::unique_ptr<term::TermScreen> screen_;
   std::mutex screenMutex_;  // the render task reads screen_ while loop() writes it
+  bool copyMode_ = false;
+  int copyLine_ = 0;  // TermScreen history line / column
+  int copyCol_ = 0;
+  int anchorLine_ = -1;  // -1 = no mark yet
+  int anchorCol_ = 0;
+  std::string oscClip_;  // set by OSC 52 inside the screen lock, saved in loop()
+  bool oscClipPending_ = false;
+  std::string notice_;
+  unsigned long noticeMs_ = 0;
+
   int fontId_ = 0;
   SdCardFont* termFont_ = nullptr;  // owned; registered with the renderer as termFontId_
   int termFontId_ = 0;

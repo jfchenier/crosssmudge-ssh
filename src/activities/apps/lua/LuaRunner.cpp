@@ -24,6 +24,7 @@
 #include "input/BleKeyboardService.h"
 #include "network/AppHttpClient.h"
 #include "network/WifiUtils.h"
+#include "util/Clipboard.h"
 
 namespace ink {
 
@@ -183,6 +184,9 @@ bool LuaRunner::init() {
   if (hasPermission("network")) {
     registerNetworkApi();
   }
+  if (hasPermission("clipboard")) {
+    registerClipboardApi();
+  }
 
   return true;
 }
@@ -330,6 +334,31 @@ void LuaRunner::registerKeyboardApi() {
   lua_pushcfunction(L, l_keyboardLayout);
   lua_setfield(L, -2, "layout");
   lua_setglobal(L, "keyboard");
+}
+
+// clipboard.get() / clipboard.set(text): the device-wide clipboard shared
+// with the SSH Terminal. Needs the "clipboard" permission, since it can hold
+// whatever was copied in the terminal.
+void LuaRunner::registerClipboardApi() {
+  lua_newtable(L);
+  lua_pushcfunction(L, l_clipboardGet);
+  lua_setfield(L, -2, "get");
+  lua_pushcfunction(L, l_clipboardSet);
+  lua_setfield(L, -2, "set");
+  lua_setglobal(L, "clipboard");
+}
+
+int LuaRunner::l_clipboardGet(lua_State* L) {
+  const std::string text = clipboard::get();
+  lua_pushlstring(L, text.data(), text.size());
+  return 1;
+}
+
+int LuaRunner::l_clipboardSet(lua_State* L) {
+  size_t len = 0;
+  const char* text = luaL_checklstring(L, 1, &len);
+  lua_pushboolean(L, clipboard::set(std::string(text, len)));
+  return 1;
 }
 
 int LuaRunner::l_keyboardOnKey(lua_State* L) {
@@ -2259,7 +2288,7 @@ int LuaRunner::l_hasFeature(lua_State* L) {
       strcmp(feat, "set_orientation") == 0 || strcmp(feat, "full_refresh") == 0 || strcmp(feat, "invert") == 0 ||
       strcmp(feat, "touch") == 0 || strcmp(feat, "version") == 0 || strcmp(feat, "button_hints_landscape") == 0) {
     supported = true;
-  } else if (strcmp(feat, "keyboard") == 0 || strcmp(feat, "network") == 0) {
+  } else if (strcmp(feat, "keyboard") == 0 || strcmp(feat, "network") == 0 || strcmp(feat, "clipboard") == 0) {
     supported = s_activeRunner && s_activeRunner->hasPermission(feat);
   }
   lua_pushboolean(L, supported);
