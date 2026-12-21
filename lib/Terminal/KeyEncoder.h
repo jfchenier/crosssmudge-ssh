@@ -11,4 +11,10 @@ namespace term {
 // (DECCKM, set by full-screen programs).
 std::string encodeKey(const keyinput::KeyEvent& ev, bool appCursor);
 
+// Bytes to send for pasted text. Line ends become CR like typed Enter, and
+// control characters other than Tab are dropped so a paste can't run
+// terminal commands. With bracketed paste (mode 2004) the text is wrapped in
+// ESC [200~ ... ESC [201~ so shells insert it instead of running each line.
+std::string encodePaste(const std::string& text, bool bracketed);
+
 }  // namespace term

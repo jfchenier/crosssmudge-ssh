@@ -191,3 +191,52 @@ TEST(TermScreen, ResizeKeepsCursorLine) {
   EXPECT_EQ(rows(t), (std::vector<std::string>{"3", "4"}));
   EXPECT_EQ(t.cursorRow(), 1);
 }
+
+TEST(TermScreen, HistoryTextAcrossScrollback) {
+  TermScreen t(10, 2, 10);
+  t.write("one\r\ntwo\r\nthree\r\nfour");
+  ASSERT_EQ(t.scrollbackSize(), 2);
+  EXPECT_EQ(t.historyLines(), 4);
+  EXPECT_EQ(t.historyText(0, 0, 3, 9), "one\ntwo\nthree\nfour");
+  EXPECT_EQ(t.historyText(1, 1, 2, 2), "wo\nthr");
+  // Reversed ends give the same text.
+  EXPECT_EQ(t.historyText(2, 2, 1, 1), "wo\nthr");
+  // Trailing blanks are not copied.
+  EXPECT_EQ(t.historyText(3, 0, 3, 9), "four");
+}
+
+TEST(TermScreen, ShowHistoryLineScrollsTheView) {
+  TermScreen t(10, 2, 10);
+  t.write("a\r\nb\r\nc\r\nd\r\ne");
+  ASSERT_EQ(t.scrollbackSize(), 3);
+  t.showHistoryLine(0);
+  EXPECT_EQ(t.viewTopLine(), 0);
+  EXPECT_EQ(t.viewCell(0, 0).ch, static_cast<uint32_t>('a'));
+  t.showHistoryLine(4);
+  EXPECT_EQ(t.viewOffset(), 0);
+}
+
+TEST(TermScreen, Osc52SetsClipboard) {
+  TermScreen t(10, 2);
+  std::string got;
+  t.setClipboardHandler([&](const std::string& s) { got = s; });
+  t.write("\x1b]52;c;aGVsbG8gw6l0w6k=\x07");  // "hello été"
+  EXPECT_EQ(got, "hello \xC3\xA9t\xC3\xA9");
+  got.clear();
+  t.write("\x1b]52;c;Zm9v\x1b\\");  // ST terminator
+  EXPECT_EQ(got, "foo");
+  // Queries are refused and other OSCs are ignored; nothing reaches the screen.
+  got = "unchanged";
+  t.write("\x1b]52;c;?\x07\x1b]0;title\x07");
+  EXPECT_EQ(got, "unchanged");
+  EXPECT_EQ(t.rowText(0), "");
+}
+
+TEST(TermScreen, BracketedPasteMode) {
+  TermScreen t(10, 2);
+  EXPECT_FALSE(t.bracketedPaste());
+  t.write("\x1b[?2004h");
+  EXPECT_TRUE(t.bracketedPaste());
+  t.write("\x1b[?2004l");
+  EXPECT_FALSE(t.bracketedPaste());
+}

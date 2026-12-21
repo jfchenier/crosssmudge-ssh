@@ -22,7 +22,7 @@ namespace ink {
 
 class LuaRunner {
  public:
-  static constexpr int LUA_API_VERSION = 4;  // 3: keyboard, 4: http/wifi
+  static constexpr int LUA_API_VERSION = 5;  // 3: keyboard, 4: http/wifi, 5: clipboard
 
   LuaRunner(GfxRenderer& renderer, MappedInputManager& input, const std::string& appDir, const std::string& appId);
   ~LuaRunner();
@@ -102,6 +102,7 @@ class LuaRunner {
 
   void registerSmudgeApi();
   void registerKeyboardApi();
+  void registerClipboardApi();
   void registerNetworkApi();
   static int httpSubmit(lua_State* L, bool isPost);
   void setError(const char* msg);
@@ -166,6 +167,8 @@ class LuaRunner {
   static int l_keyboardIsConnected(lua_State* L);
   static int l_keyboardSources(lua_State* L);
   static int l_keyboardLayout(lua_State* L);
+  static int l_clipboardGet(lua_State* L);
+  static int l_clipboardSet(lua_State* L);
   static int l_httpGet(lua_State* L);
   static int l_httpPost(lua_State* L);
   static int l_httpBusy(lua_State* L);

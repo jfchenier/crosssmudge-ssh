@@ -46,7 +46,47 @@ sent as xterm sequences.
 | Confirm | Enter (reconnect when the session has ended) |
 | Back | Esc (leave when the session has ended) |
 | Left | Full refresh, clears ghosting |
+| Left, held | Copy mode |
+| Confirm, held | Paste the clipboard |
 | Right, twice | Disconnect |
+
+## Copy and paste
+
+The clipboard is one text file on the SD card, `/.crosssmudge/clipboard.txt`
+(16 KB at most), so it survives reboots and you can also edit it from a
+computer.
+
+**Copy.** Hold Left, or press Ctrl+Shift+C on a keyboard, to enter copy mode.
+The screen stops following output and a box cursor appears.
+
+| Key | Action |
+| --- | --- |
+| Arrows, h j k l | Move (Up/Down go into the scrollback) |
+| Ctrl+Left / Ctrl+Right | Move 8 columns |
+| PgUp / PgDn, Home / End | Move a page, go to line start / end |
+| Space or v | Set the start of the selection |
+| Enter | First press sets the start, second press copies |
+| y | Copy the selection (the cursor line if nothing is marked) |
+| Esc | Clear the selection, then leave |
+| q, Ctrl+Shift+C | Leave |
+
+On the device buttons, Up/Down/Left/Right move, Confirm is Enter and Back is
+Esc. The selection is shown inverted and runs from the start to the cursor
+across lines, like a terminal mouse selection. Trailing blanks are trimmed.
+
+**Paste.** Hold Confirm, or press Ctrl+Shift+V. Line breaks are sent as Enter
+and other control characters are dropped. When the remote program has turned
+on bracketed paste (bash, zsh, vim and tmux do), the text is wrapped so that a
+pasted command is not run until you press Enter.
+
+**From the server.** Programs that copy with OSC 52 (tmux with
+`set -g set-clipboard on`, vim with the osc52 plugin, `printf '\e]52;c;%s\a'
+"$(base64 <<<text)"`) set the clipboard. Reading the clipboard back with OSC 52
+is refused so a server can't see what you copied.
+
+**Lua apps.** Apps that list `"clipboard"` in their manifest permissions get
+`clipboard.get()` and `clipboard.set(text)` (API version 5,
+`has_feature("clipboard")`).
 
 ## Nerd Font
 
