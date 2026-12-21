@@ -328,7 +328,7 @@ uint32_t HidKeyTranslator::compose(uint32_t accent, uint32_t base) {
 
 bool HidKeyTranslator::isCasePair(uint32_t lower, uint32_t upper) {
   if (lower >= 'a' && lower <= 'z') return upper == lower - 0x20;
-  if (lower >= 0xE0 && lower <= 0xFE && lower != 0xF7) return upper == lower - 0x20;  // Latin-1
+  if (lower >= 0xE0 && lower <= 0xFE && lower != 0xF7) return upper == lower - 0x20;     // Latin-1
   if (lower >= 0x3B1 && lower <= 0x3C9 && lower != 0x3C2) return upper == lower - 0x20;  // Greek
   if (lower >= 0x430 && lower <= 0x44F) return upper == lower - 0x20;                    // Cyrillic
   if (lower >= 0x450 && lower <= 0x45F) return upper == lower - 0x50;                    // Cyrillic Ѐ-Џ
