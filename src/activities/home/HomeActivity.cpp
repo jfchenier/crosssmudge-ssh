@@ -29,6 +29,7 @@
 #include "ClippingStore.h"
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
+#include "DailyPaper.h"
 #include "GlobalActions.h"
 #include "KOReaderCredentialStore.h"
 #include "MappedInputManager.h"
@@ -36,13 +37,12 @@
 #include "RecentBookProgress.h"
 #include "RecentBooksStore.h"
 #include "SavedItemsHomeActivity.h"
+#include "activities/apps/ApplicationsActivity.h"
 #include "components/UITheme.h"
 #include "components/themes/dashboard/DashboardTheme.h"
 #include "components/themes/lyra/LyraCarouselTheme.h"
 #include "components/themes/minimal/MinimalTheme.h"
 #include "fontIds.h"
-
-#include "activities/apps/ApplicationsActivity.h"
 
 namespace {
 constexpr uint32_t CAROUSEL_CACHE_MAGIC = 0x43434152;  // "CCAR"
@@ -66,6 +66,7 @@ enum class HomeMenuAction {
   FileTransfer,
   Settings,
   Applications,
+  DailyPaper,
 };
 
 struct HomeMenuEntry {
@@ -75,7 +76,7 @@ struct HomeMenuEntry {
 };
 
 struct HomeMenuEntries {
-  static constexpr int kCapacity = 9;
+  static constexpr int kCapacity = 10;
   std::array<HomeMenuEntry, kCapacity> entries{};
   int count = 0;
 
@@ -260,6 +261,10 @@ bool ensureReusableCoverPath(RecentBook& book) {
   return true;
 }
 
+// Set in HomeActivity::onEnter() from daily_paper::isConfigured(). Kept here
+// rather than threaded through every menu builder: it only adds one entry.
+bool homeHasDailyPaper = false;
+
 const char* savedItemsLabel(bool hasBookmarks, bool hasClippings) {
   if (hasBookmarks && hasClippings) return tr(STR_BOOKMARKS_AND_CLIPPINGS);
   if (hasClippings) return tr(STR_CLIPPINGS);
@@ -268,6 +273,9 @@ const char* savedItemsLabel(bool hasBookmarks, bool hasClippings) {
 
 void appendHomeMenuItems(HomeMenuEntries& items, bool hasOpdsServers, bool hasReadingStats, bool hasBookmarks,
                           bool hasClippings) {
+  if (homeHasDailyPaper) {
+    items.push({tr(STR_TODAYS_PAPER), UIIcon::Book, HomeMenuAction::DailyPaper});
+  }
   items.push({tr(STR_BROWSE_FILES), UIIcon::Folder, HomeMenuAction::BrowseFiles});
   items.push({tr(STR_MENU_RECENT_BOOKS), UIIcon::Recent, HomeMenuAction::RecentBooks});
   items.push({"Applications", UIIcon::Applications, HomeMenuAction::Applications});
@@ -294,6 +302,9 @@ HomeMenuEntries buildHomeMenuItems(bool hasOpdsServers, bool hasReadingStats, bo
 
 HomeMenuEntries buildMinimalMenuItems(bool hasOpdsServers, bool hasReadingStats, bool hasBookmarks, bool hasClippings) {
   HomeMenuEntries items;
+  if (homeHasDailyPaper) {
+    items.push({tr(STR_TODAYS_PAPER), UIIcon::Book, HomeMenuAction::DailyPaper});
+  }
   items.push({tr(STR_MENU_RECENT_BOOKS), UIIcon::Recent, HomeMenuAction::RecentBooks});
   items.push({"Applications", UIIcon::Applications, HomeMenuAction::Applications});
 
@@ -480,6 +491,8 @@ void appendCarouselMenuStateToKey(std::string& key, const bool hasOpdsServers, c
                                   const bool hasBookmarks, const bool hasClippings) {
   key += hasOpdsServers ? "opds:1" : "opds:0";
   key += '\0';
+  key += homeHasDailyPaper ? "paper:1" : "paper:0";
+  key += '\0';
   key += hasReadingStats ? "stats:1" : "stats:0";
   key += '\0';
   key += hasBookmarks ? "bookmarks:1" : "bookmarks:0";
@@ -611,6 +624,9 @@ int HomeActivity::getMenuItemCount() const {
     count++;  // Continue Reading menu item
   }
   if (hasOpdsServers) {
+    count++;
+  }
+  if (homeHasDailyPaper) {
     count++;
   }
   if (hasReadingStats) {
@@ -844,6 +860,7 @@ void HomeActivity::onEnter() {
   Activity::onEnter();
 
   hasOpdsServers = OPDS_STORE.hasServers();
+  homeHasDailyPaper = daily_paper::isConfigured();
   const bool isCarouselTheme =
       static_cast<CrossPointSettings::UI_THEME>(SETTINGS.uiTheme) == CrossPointSettings::UI_THEME::LYRA_CAROUSEL;
 
@@ -1540,6 +1557,9 @@ void HomeActivity::loop() {
           case HomeMenuAction::OpdsBrowser:
             onOpdsBrowserOpen();
             break;
+          case HomeMenuAction::DailyPaper:
+            onDailyPaperOpen();
+            break;
           case HomeMenuAction::ReadingStats:
             onReadingStatsOpen();
             break;
@@ -1787,6 +1807,9 @@ void HomeActivity::loop() {
         break;
       case HomeMenuAction::OpdsBrowser:
         onOpdsBrowserOpen();
+        break;
+      case HomeMenuAction::DailyPaper:
+        onDailyPaperOpen();
         break;
       case HomeMenuAction::ReadingStats:
         onReadingStatsOpen();
@@ -2343,6 +2366,8 @@ void HomeActivity::onSettingsOpen() { activityManager.goToSettings(); }
 void HomeActivity::onFileTransferOpen() { activityManager.goToFileTransfer(); }
 
 void HomeActivity::onOpdsBrowserOpen() { activityManager.goToBrowser(); }
+
+void HomeActivity::onDailyPaperOpen() { activityManager.goToDailyPaper(); }
 
 void HomeActivity::onReadingStatsOpen() {
   const int highlightedBookIdx = getHighlightedBookIndex();

@@ -106,6 +106,11 @@ void runSimulatorKeyTestTick() {
         activityManager.replaceActivity(std::make_unique<SshTerminalActivity>(renderer, mappedInputManager));
       } else if (std::strcmp(appDir, "blekbd") == 0) {
         activityManager.replaceActivity(std::make_unique<BleKeyboardActivity>(renderer, mappedInputManager));
+      } else if (std::strcmp(appDir, "paper") == 0) {
+        // Same entry point as Home's "Today's Paper".
+        activityManager.goToDailyPaper();
+      } else if (std::strcmp(appDir, "home") == 0) {
+        activityManager.goHome();
       } else {
         // Tests answer the permission prompt up front, unless
         // CROSSSMUDGE_SIMULATOR_KEYTEST_ASK is set to test the prompt itself.

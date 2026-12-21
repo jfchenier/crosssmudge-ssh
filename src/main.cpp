@@ -1229,7 +1229,8 @@ void setup() {
       (FREEINK_MCU_S3 && (snapshotTarget == static_cast<uint32_t>(NetworkBootTarget::KOREADER_SYNC) ||
                           snapshotTarget == static_cast<uint32_t>(NetworkBootTarget::OPDS) ||
                           snapshotTarget == static_cast<uint32_t>(NetworkBootTarget::FILE_TRANSFER) ||
-                          snapshotTarget == static_cast<uint32_t>(NetworkBootTarget::MANAGE_FONTS)));
+                          snapshotTarget == static_cast<uint32_t>(NetworkBootTarget::MANAGE_FONTS) ||
+                          snapshotTarget == static_cast<uint32_t>(NetworkBootTarget::DAILY_PAPER)));
   silentRebootMagic = 0;
   silentRebootTarget = 0;
   silentRebootPayload = 0;
@@ -1510,6 +1511,9 @@ void setup() {
       }
       case NetworkBootTarget::FILE_TRANSFER:
         launched = activityManager.resumeFileTransferFromNetworkBoot(snapshotPayload);
+        break;
+      case NetworkBootTarget::DAILY_PAPER:
+        launched = activityManager.goToDailyPaper(true);
         break;
       case NetworkBootTarget::MANAGE_FONTS: {
         auto fontsActivity = makeUniqueNoThrow<FontDownloadActivity>(renderer, mappedInputManager);
