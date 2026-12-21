@@ -145,6 +145,5 @@ void BootActivity::onEnter() {
   if (!SETTINGS.customBootscreenEnabled || (!tryDrawPinnedBootImage(renderer) && !tryDrawRotatingBootImage(renderer))) {
     drawDefaultBootLogo(renderer);
   }
-
   renderer.displayBuffer();
 }

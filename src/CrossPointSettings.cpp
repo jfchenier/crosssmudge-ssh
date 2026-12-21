@@ -50,8 +50,8 @@ void readAndValidate(FsFile& file, uint8_t& member, const uint8_t maxValue) {
 namespace {
 constexpr uint8_t SETTINGS_FILE_VERSION = 2;
 constexpr char SETTINGS_FILE_BIN[] = "/.crosspoint/settings.bin";
-constexpr char SETTINGS_FILE_JSON[] = "/.crosspoint/crossink-settings.json";
-constexpr char SETTINGS_FILE_JSON_BAK[] = "/.crosspoint/crossink-settings.json.bak";
+constexpr char SETTINGS_FILE_JSON[] = "/.crosspoint/crosssmudge-settings.json";
+constexpr char SETTINGS_FILE_JSON_BAK[] = "/.crosspoint/crosssmudge-settings.json.bak";
 constexpr char LEGACY_SETTINGS_FILE_JSON[] = "/.crosspoint/settings.json";
 constexpr char SETTINGS_FILE_BAK[] = "/.crosspoint/settings.bin.bak";
 constexpr char LANG_FILE_BIN[] = "/.crosspoint/language.bin";
@@ -273,10 +273,10 @@ const char* CrossPointSettings::getDefaultDeviceName() {
   return "Crossink EEGO A4";
 #endif
   if (BoardConfig::isSticky()) return "Sticky";
-  if (BoardConfig::isX4Pro()) return "CrossInk X4 Pro";
-  if (gpio.deviceIsX3()) return "CrossInk X3";
-  if (gpio.deviceIsX4()) return "CrossInk X4";
-  return "CrossInk";
+  if (BoardConfig::isX4Pro()) return "CrossSmudge X4 Pro";
+  if (gpio.deviceIsX3()) return "CrossSmudge X3";
+  if (gpio.deviceIsX4()) return "CrossSmudge X4";
+  return "CrossSmudge";
 }
 
 const char* CrossPointSettings::getEffectiveDeviceName() const {
@@ -1079,10 +1079,10 @@ bool CrossPointSettings::loadFromFile() {
       }
       if (result && (resave || migrateToCurrentPath)) {
         if (saveToFile()) {
-          LOG_DBG("CPS", migrateToCurrentPath ? "Migrated legacy settings.json to crossink-settings.json"
+          LOG_DBG("CPS", migrateToCurrentPath ? "Migrated legacy settings.json to crosssmudge-settings.json"
                                               : "Resaved settings to update format");
         } else {
-          LOG_ERR("CPS", migrateToCurrentPath ? "Failed to save migrated settings to crossink-settings.json"
+          LOG_ERR("CPS", migrateToCurrentPath ? "Failed to save migrated settings to crosssmudge-settings.json"
                                               : "Failed to resave settings after format update");
         }
       }
@@ -1092,7 +1092,7 @@ bool CrossPointSettings::loadFromFile() {
     return JsonLoadStatus::MissingOrEmpty;
   };
 
-  // Prefer CrossInk's namespaced settings file. Use the old generic file only
+  // Prefer CrossSmudge's namespaced settings file. Use the old generic file only
   // as a migration fallback so other firmware can keep its own settings.json.
   const bool hasCrossInkSettings = Storage.exists(SETTINGS_FILE_JSON) || Storage.exists(SETTINGS_FILE_JSON_BAK);
   JsonLoadStatus jsonStatus = loadJsonSettings(SETTINGS_FILE_JSON, false);
@@ -1120,7 +1120,7 @@ bool CrossPointSettings::loadFromFile() {
       migrateLanguageBinaryFile();
       if (saveToFile()) {
         Storage.rename(SETTINGS_FILE_BIN, SETTINGS_FILE_BAK);
-        LOG_DBG("CPS", "Migrated settings.bin to crossink-settings.json");
+        LOG_DBG("CPS", "Migrated settings.bin to crosssmudge-settings.json");
         return true;
       } else {
         LOG_ERR("CPS", "Failed to save migrated settings to JSON");
@@ -1154,7 +1154,7 @@ bool CrossPointSettings::migrateLanguageBinaryFile() {
   f.close();
   Storage.rename(LANG_FILE_BIN, LANG_FILE_BAK);
   saveToFile();
-  LOG_DBG("CPS", "Migrated language.bin into crossink-settings.json");
+  LOG_DBG("CPS", "Migrated language.bin into crosssmudge-settings.json");
   return true;
 }
 

@@ -5150,7 +5150,7 @@ class SimulatorSmokeTest {
         SETTINGS.tapToHideStatusBar) {
       fail("Reader controls settings round-trip mismatch");
     }
-    constexpr char CROSSINK_SETTINGS_FILE_BAK[] = "/.crosspoint/crossink-settings.json.bak";
+    constexpr char CROSSINK_SETTINGS_FILE_BAK[] = "/.crosspoint/crosssmudge-settings.json.bak";
     constexpr char LEGACY_SETTINGS_FILE_JSON[] = "/.crosspoint/settings.json";
     const char* const crossInkSettingsPath = CrossPointSettings::getFilePath();
     const bool hadCrossInkSettings = Storage.exists(crossInkSettingsPath);

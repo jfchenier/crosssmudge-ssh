@@ -19,6 +19,8 @@
 #include "components/TouchRegistry.h"
 #include "components/UITheme.h"
 #include "components/UiAppHelpers.h"
+#include "components/icons/applications.h"
+#include "components/icons/applications24.h"
 #include "components/icons/readingStatsIcons.h"
 #include "fontIds.h"
 
@@ -80,6 +82,8 @@ const freeink::Icon* LyraTheme::iconForName(UIIcon icon, uint32_t size) {
         return &icon_lyra_library_24;
       case UIIcon::Plugins:
         return &icon_puzzle_24;
+      case UIIcon::Applications:
+        return reinterpret_cast<const freeink::Icon*>(App24Icon);
       default:
         return nullptr;
     }
@@ -103,6 +107,8 @@ const freeink::Icon* LyraTheme::iconForName(UIIcon icon, uint32_t size) {
         return &icon_lyra_library_32;
       case UIIcon::Plugins:
         return &icon_puzzle_32;
+      case UIIcon::Applications:
+        return reinterpret_cast<const freeink::Icon*>(AppIcon);
       case UIIcon::Wifi:
         return &icon_wifi_32;
       case UIIcon::Hotspot:
@@ -681,25 +687,32 @@ void LyraTheme::drawButtonMenu(GfxRenderer& renderer, Rect rect, int buttonCount
 
     if (rowIcon != nullptr) {
       UIIcon icon = rowIcon(i);
-      if (icon == UIIcon::BookmarkIcon) {
+      const int iconY = textY + 3 + mainMenuIconYOffset(icon);
+
+      if (icon == UIIcon::None) {
+        textX += mainMenuIconSize + hPaddingInSelection + 2;
+      } else if (icon == UIIcon::BookmarkIcon) {
         // Draw a small bookmark ribbon icon to match the status bar ribbon.
         const int ribbonWidth = 16;
         const int ribbonHeight = 22;
         const int notchSize = 6;
         // Center the ribbon horizontally within the mainMenuIconSize box
         const int iconX = textX + (mainMenuIconSize - ribbonWidth) / 2;
-        const int iconY = textY + 4;
+        const int rIconY = textY + 4;
         const int centerX = iconX + ribbonWidth / 2;
 
         const int polyX[5] = {iconX, iconX + ribbonWidth, iconX + ribbonWidth, centerX, iconX};
-        const int polyY[5] = {iconY, iconY, iconY + ribbonHeight, iconY + ribbonHeight - notchSize,
-                              iconY + ribbonHeight};
+        const int polyY[5] = {rIconY, rIconY, rIconY + ribbonHeight, rIconY + ribbonHeight - notchSize,
+                              rIconY + ribbonHeight};
         renderer.fillPolygon(polyX, polyY, 5, true);
+        textX += mainMenuIconSize + hPaddingInSelection + 2;
+      } else if (icon == UIIcon::Applications) {
+        renderer.drawIcon(AppIcon, textX, iconY, mainMenuIconSize, mainMenuIconSize);
         textX += mainMenuIconSize + hPaddingInSelection + 2;
       } else {
         const freeink::Icon* iconBitmap = iconForName(icon, mainMenuIconSize);
         if (iconBitmap != nullptr) {
-          drawLucideIcon(renderer, *iconBitmap, textX, textY + 3 + mainMenuIconYOffset(icon));
+          drawLucideIcon(renderer, *iconBitmap, textX, iconY);
           textX += mainMenuIconSize + hPaddingInSelection + 2;
         }
       }

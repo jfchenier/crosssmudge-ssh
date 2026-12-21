@@ -412,21 +412,49 @@ void drawBookCover(const GfxRenderer& renderer, const Rect& coverRect, const Rec
 
 void MinimalTheme::drawHeader(const GfxRenderer& renderer, Rect rect, const char* title, const char* subtitle,
                               const bool readerContext, const bool showStatus, const bool filenameTitle) const {
-  (void)subtitle;
-  (void)readerContext;
+  // CrossSmudge: outside the reader, show the subtitle right-aligned beside the title.
+  if (readerContext) {
+    subtitle = nullptr;
+  }
 
   renderer.fillRect(0, rect.y, renderer.getScreenWidth(), rect.height, false);
 
+  const int titleFontId = filenameTitle ? renderer.filenameFontId(UI_12_FONT_ID) : UI_12_FONT_ID;
+  constexpr int titleInsetX = 12;
+  const int titleRight = rect.x + rect.width - 12;
+  const int availableSpace = titleRight - rect.x - titleInsetX - MinimalMetrics::values.contentSidePadding;
+  int maxTitleWidth = availableSpace;
+  int maxSubtitleWidth = 0;
+  if (subtitle != nullptr) {
+    // Split the row between title and subtitle, giving any slack to the longer one.
+    const int subtitleSpace = availableSpace - MinimalMetrics::values.contentSidePadding;
+    const int titleWidth = title != nullptr ? renderer.getTextWidth(titleFontId, title, EpdFontFamily::BOLD) : 0;
+    const int subtitleWidth = renderer.getTextWidth(SMALL_FONT_ID, subtitle, EpdFontFamily::REGULAR);
+    maxTitleWidth = titleWidth;
+    maxSubtitleWidth = subtitleWidth;
+    if (titleWidth + subtitleWidth > subtitleSpace) {
+      if (titleWidth > subtitleSpace / 2 && subtitleWidth > subtitleSpace / 2) {
+        maxTitleWidth = subtitleSpace / 2;
+        maxSubtitleWidth = subtitleSpace / 2;
+      } else if (titleWidth > subtitleWidth) {
+        maxTitleWidth = subtitleSpace - subtitleWidth;
+      } else {
+        maxSubtitleWidth = subtitleSpace - titleWidth;
+      }
+    }
+  }
+
+  const int textY = rect.y + UITheme::getInstance().getMetrics().batteryBarHeight + 3;
   if (title) {
-    const int titleFontId = filenameTitle ? renderer.filenameFontId(UI_12_FONT_ID) : UI_12_FONT_ID;
-    constexpr int titleInsetX = 12;
-    const int titleRight = rect.x + rect.width - 12;
-    const int maxTitleWidth = titleRight - rect.x - titleInsetX - MinimalMetrics::values.contentSidePadding;
     auto truncatedTitle = renderer.truncatedText(titleFontId, title, maxTitleWidth, EpdFontFamily::BOLD);
-    renderer.drawText(titleFontId, rect.x + titleInsetX,
-                      rect.y + UITheme::getInstance().getMetrics().batteryBarHeight + 3, truncatedTitle.c_str(), true,
-                      EpdFontFamily::BOLD);
+    renderer.drawText(titleFontId, rect.x + titleInsetX, textY, truncatedTitle.c_str(), true, EpdFontFamily::BOLD);
     renderer.drawLine(0, rect.y + rect.height - 3, renderer.getScreenWidth() - 1, rect.y + rect.height - 3, 3, true);
+  }
+
+  if (subtitle != nullptr) {
+    auto truncatedSubtitle = renderer.truncatedText(SMALL_FONT_ID, subtitle, maxSubtitleWidth, EpdFontFamily::REGULAR);
+    const int truncatedSubtitleWidth = renderer.getTextWidth(SMALL_FONT_ID, truncatedSubtitle.c_str());
+    renderer.drawText(SMALL_FONT_ID, titleRight - truncatedSubtitleWidth, textY, truncatedSubtitle.c_str(), true);
   }
 
   if (showStatus) {
@@ -783,44 +811,6 @@ void MinimalTheme::drawStatsSleepScreen(const GfxRenderer& renderer, const Recen
 void MinimalTheme::drawButtonMenu(GfxRenderer& renderer, Rect rect, int buttonCount, int selectedIndex,
                                   const std::function<const char*(int index)>& buttonLabel,
                                   const std::function<UIIcon(int index)>& rowIcon) const {
-  (void)rect;
-  (void)rowIcon;
-
-  if (buttonCount <= 0) {
-    return;
-  }
-
-  const Rect panel = buttonMenuPanelRect(renderer, buttonCount);
-  const int panelX = panel.x;
-  const int panelY = panel.y;
-  const int panelW = panel.width;
-  const int panelH = panel.height;
-  const auto scale = uiScaleSpec();
-  freeink::ui::GfxRendererFrame<1> ui(renderer, scale.smallFontId, scale.bodyFontId, scale.titleFontId);
-  freeink::ui::TextStyle labelText = uiThemeTokens(ui.target).bodyText;
-  labelText.align = freeink::ui::TextAlign::Center;
-  labelText.maxLines = 1;
-  renderer.drawRoundedRect(panelX, panelY, panelW, panelH, 1, kMenuPanelRadius, true);
-
-  const int pageItems = std::max(1, (panelH - 2) / kMenuRowHeight);
-  const int first = std::max(0, selectedIndex) / pageItems * pageItems;
-  for (int i = first; i < std::min(buttonCount, first + pageItems); ++i) {
-    const int rowY = panelY + 1 + (i - first) * kMenuRowHeight;
-    TouchRegistry::getInstance().add(Rect{panelX, rowY, panelW, kMenuRowHeight}, i, TouchRegistry::Item);
-    if (i == selectedIndex) {
-      const int triangleX = panelX + kMenuSelectionTriangleInset;
-      const int triangleCenterY = rowY + kMenuRowHeight / 2;
-      const int triangleHalfH = kMenuSelectionTriangleHeight / 2;
-      const int triangleXPoints[3] = {triangleX, triangleX, triangleX + kMenuSelectionTriangleWidth};
-      const int triangleYPoints[3] = {triangleCenterY - triangleHalfH, triangleCenterY + triangleHalfH,
-                                      triangleCenterY};
-      renderer.fillPolygon(triangleXPoints, triangleYPoints, 3, true);
-    }
-
-    const char* label = buttonLabel != nullptr ? buttonLabel(i) : "";
-    if (!label) label = "";
-    ui.target.text(freeink::ui::Rect{static_cast<int16_t>(panelX), static_cast<int16_t>(rowY),
-                                     static_cast<int16_t>(panelW), static_cast<int16_t>(kMenuRowHeight)},
-                   label, labelText);
-  }
+  // Delegate directly to LyraTheme's standard full-width button menu drawer
+  LyraTheme::drawButtonMenu(renderer, rect, buttonCount, selectedIndex, buttonLabel, rowIcon);
 }

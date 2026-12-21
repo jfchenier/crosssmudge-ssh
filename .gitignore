@@ -16,6 +16,7 @@ build
 /.venv
 *.local*
 fs_/
+/.crosssmudge/
 /site/node_modules/
 /site/dist/
 /site/.astro/
@@ -23,7 +24,7 @@ fs_/
 /site/public/catalog
 /site/public/CNAME
 
-# scratchpad used as release notes for next crossink version
+# scratchpad used as release notes for next crosssmudge version
 release.md
 *.cpfont
 lib/EpdFont/scripts/downloaded_fonts/

@@ -5,11 +5,11 @@ This is a dictionary-specific wrapper around ``build-sd-fonts.py``. It keeps
 the family/style/size catalog in ``sd-fonts.yaml`` while replacing each
 family's interval list with the reading ranges plus IPA and combining-mark
 ranges needed by dictionary definitions. The shared builder supplies
-CrossInk's built-in intervals and fallback stack, with bundled Noto Sans
+CrossSmudge's built-in intervals and fallback stack, with bundled Noto Sans
 remaining the final fallback for every style.
 
-The default output is the sibling crossink-fonts repository:
-``../crossink-fonts/dictionary-fonts``.
+The default output is the sibling crosssmudge-fonts repository:
+``../crosssmudge-fonts/dictionary-fonts``.
 
 Usage:
     python3 build-dictionary-fonts.py
@@ -35,7 +35,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 SHARED_BUILDER = SCRIPT_DIR / "build-sd-fonts.py"
 DEFAULT_CONFIG = SCRIPT_DIR / "sd-fonts.yaml"
 PROJECT_ROOT = SCRIPT_DIR.parents[2]
-DEFAULT_OUTPUT = PROJECT_ROOT.parent / "crossink-fonts" / "dictionary-fonts"
+DEFAULT_OUTPUT = PROJECT_ROOT.parent / "crosssmudge-fonts" / "dictionary-fonts"
 FALLBACK_FONT = PROJECT_ROOT / "lib/EpdFont/builtinFonts/source/NotoSans/NotoSans-Regular.ttf"
 
 # ``build-sd-fonts.py`` appends its ``builtin`` preset to this list. The
@@ -64,7 +64,7 @@ def load_dictionary_config(config_path: Path) -> tuple[dict, list[dict]]:
 def write_temporary_config(config: dict) -> Path:
     """Write a temporary transformed catalog for the shared builder."""
     temp_file = tempfile.NamedTemporaryFile(
-        mode="w", prefix="crossink-dictionary-fonts-", suffix=".yaml", delete=False
+        mode="w", prefix="crosssmudge-dictionary-fonts-", suffix=".yaml", delete=False
     )
     try:
         yaml.safe_dump(config, temp_file, sort_keys=False)
@@ -107,7 +107,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--output-dir",
         default=str(DEFAULT_OUTPUT),
-        help="Output directory (default: sibling crossink-fonts/dictionary-fonts)",
+        help="Output directory (default: sibling crosssmudge-fonts/dictionary-fonts)",
     )
     parser.add_argument("--only", help="Comma-separated family names to build")
     parser.add_argument("--jobs", "-j", type=int, default=None, help="Maximum parallel families")

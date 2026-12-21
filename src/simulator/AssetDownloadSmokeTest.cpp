@@ -788,11 +788,11 @@ struct AssetDownloadSmokeTest {
         if (saveFailure) {
           // A directory at the atomic temporary-file path forces the real SD
           // writer to fail, without changing the previously saved settings.
-          require(std::filesystem::create_directory("fs_/.crosspoint/crossink-settings.json.tmp"),
+          require(std::filesystem::create_directory("fs_/.crosspoint/crosssmudge-settings.json.tmp"),
                   "cannot create settings write fault");
           // The simulator removes stale temporary paths before opening them;
           // keep this directory nonempty so that cleanup also fails.
-          std::ofstream blocker("fs_/.crosspoint/crossink-settings.json.tmp/blocker");
+          std::ofstream blocker("fs_/.crosspoint/crosssmudge-settings.json.tmp/blocker");
           blocker << "forced settings write failure";
           blocker.close();
           require(!blocker.fail(), "cannot populate settings write fault");
@@ -827,8 +827,8 @@ struct AssetDownloadSmokeTest {
       require(I18N.prepare(activity->source_.path, ignored) == language_cache::Result::RestartRequired,
               "second flash mutation allowed after failed settings save");
       captureMatrix("assets-language-save-failure");
-      require(std::filesystem::remove("fs_/.crosspoint/crossink-settings.json.tmp/blocker") &&
-                  std::filesystem::remove("fs_/.crosspoint/crossink-settings.json.tmp"),
+      require(std::filesystem::remove("fs_/.crosspoint/crosssmudge-settings.json.tmp/blocker") &&
+                  std::filesystem::remove("fs_/.crosspoint/crosssmudge-settings.json.tmp"),
               "cannot clear write fault");
       if (mappedInputManager.hasTouchHardware()) {
         tapOption(*activity, 1);  // Explicit OK restarts using the previous saved locale.

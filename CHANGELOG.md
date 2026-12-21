@@ -1,4 +1,10 @@
-## [v2.0.0] - 2026-11-24
+## [Unreleased]
+
+### Changed
+
+- Rebased CrossSmudge onto CrossInk v2.0.0. The upstream changes are listed under CrossInk v2.0.0 and v1.6.1 below. The CrossSmudge firmware version is now 2.0.0.
+
+## [CrossInk v2.0.0] - 2026-11-24
 
 ### Added
 
@@ -99,7 +105,7 @@
 - Show the Back button hint while viewing EPUB footnotes on button-only readers.
 - Releasing Power after starting Picco no longer selects a menu item on the first screen.
 
-## [v1.6.1] - 2026-10-03
+## [CrossInk v1.6.1] - 2026-10-03
 
 ### Added
 
@@ -229,10 +235,141 @@
 
 - OPDS and download logs hide URL tokens, fragments, and embedded credentials.
 
-## [v1.6.0] - 2026-09-21
+## [v1.6.5.3] - 2026-10-06
 
 ### Added
 
+- Added *Chess* (`apps/chess/`) to the on-device App Store catalog (`apps/catalog.json`): a complete, standalone chess application designed for 1-bit e-ink displays and strictly optimized to run within ESP32-C3 hardware limits (under 75 KB DRAM). Features crisp custom 36x36 1-bit piece sprites rendered via direct-from-disk sprite masks, a mathematically verified rules engine with packed integer move representation, a built-in Alpha-Beta Minimax AI with customizable difficulty levels (Easy, Medium, Hard), support for playing as White or Black against AI or Pass & Play with a friend, an in-game Game Menu with Undo and Hint capabilities, 4-button hardware navigation with cursor targeting and legal move dot markers, direct touchscreen tap-to-move support, and full game state persistence across exits and sleep.
+
+- Added *Stopwatch* (`apps/stopwatch/`): a retro pixel cartoon stopwatch application featuring a charming handheld stopwatch character with animated mechanical crown plunger, blinking/workout facial expressions, digital LCD window (`MM:SS.cc`), real-time second sweep indicator, and a full lap split recording card beneath displaying lap numbers, split times, cumulative elapsed times, and best lap highlights with persistent timing data.
+- Added *Solitaire* (`apps/solitaire/`): classic 7-column Klondike Solitaire card game optimized for e-paper with draw-1 and draw-3 modes, auto-move logic, touch tap-to-move, and full button navigation.
+- Added *Water Tracker* (`apps/watertracker/`) to the on-device App Store catalog (`apps/catalog.json`): a responsive, cute daily hydration tracking application featuring animated pixel cup water levels, cup facial expressions, 14-day history archive with daily completion badges, configurable volume units (`ml`, `cups`, `oz`, `gallons`, `L`), automatic banner timeouts, and multi-device display scaling across ESP32-C3 and ESP32-S3 e-paper readers.
+- Added native auto-sleep prevention APIs to the Lua engine: `smudge.prevent_sleep([enabled])` (aliased as `smudge.keep_awake([enabled])`) and `smudge.is_prevent_sleep()` / `smudge.is_keep_awake()`, alongside declarative `"prevent_sleep": true` manifest support in `manifest.json`. Enables continuous desk clock, timer, and dashboard displays without triggering the system's inactivity sleep timer; physical Power button sleep remains immediate, and regular auto-sleep automatically resumes when the app exits.
+- Enabled auto-sleep prevention across desktop productivity apps: Desk Stand (`apps/dashboard/`), Hourglass Timer (`apps/hourglass/`), and Stopwatch (`apps/stopwatch/`), allowing timers and desk displays to stay visible on desks indefinitely.
+- Added native orientation control APIs to the Lua engine: `smudge.set_orientation("portrait" | "landscape" | "portrait_inverted" | "landscape_ccw")` and `smudge.get_orientation()`, with automatic orientation restoration on app exit.
+- Added Lua API versioning and feature detection infrastructure:
+  - `smudge.api_version` / `smudge.get_api_version()` returning integer API level (current: `2`).
+  - `smudge.version()` / `smudge.get_version()` returning firmware version string.
+  - `smudge.has_feature(name)` for programmatic capability checks (`"prevent_sleep"`, `"orientation"`, `"full_refresh"`, `"touch"`, `"version"`).
+  - Manifest `"min_api"` specification in `manifest.json` with pre-flight check in `LuaRunner::init()`, displaying a helpful update notification instead of crashing on outdated firmware.
+
+### Changed
+
+- Overhauled **Desk Stand** (`apps/dashboard/`) from a single clock style into a multi-layout desk companion featuring 7 full-app styles with distinct element placements, dynamic layout scaling, and persistent settings (`dashboard.dat`):
+  - **Classic Station**: Balanced vertical portrait station with top pill bar, flip clock, daylight progress bar, monthly calendar, and 3-column Year Overview card (Quarter, Week number, Days remaining, Season).
+  - **Big Clock Focus**: Clock-dominant layout featuring giant 124px digital numerals, daylight bar, and bottom monthly calendar.
+  - **Calendar Planner**: Calendar-dominant layout with a compact digital status bar, full-height monthly grid, and month progress card.
+  - **Executive Dark**: High-contrast inverted dark theme for portrait desk display.
+  - **Minimal Studio**: Frameless Swiss typography layout with hairline rules, battery/power stats, and centered calendar grid.
+  - **Landscape Desk Stand**: Rotates the display to landscape (800x480) for side-by-side placement on a desk stand (clock & year stats on the left, full calendar on the right).
+  - **Landscape Dark**: High-contrast inverted dark mode for landscape desk stand placement.
+- Enhanced **Hourglass** (`apps/hourglass/`): eliminated rigid flat sand cutoffs across the glass by adding a natural parabolic funnel crater in the top bulb, flowing sand completely through the neck channel with a tapered conical nozzle tip, slenderizing the neck waist (`neck_w = 22`, `neck_h = 10`), rendering a continuous falling sand stream that stays visible during pauses, and building a conical bottom sand mound with animated landing bounce particles, all while maintaining the cute facial expressions and zero-allocation performance on ESP32-C3.
+- Replaced the quotes section in Desk Stand with bi-directional style cycling buttons (`[Style -]` and `[Style +]`) alongside `[12-Hour]` / `[24-Hour]` time format toggling.
+- Added a 5-second auto-hide timer to button hints in Desk Stand (`apps/dashboard/`) for a clean, ambient, distraction-free display. Touching the screen anywhere or pressing any hardware button reveals the buttons for 5 seconds. Kept the exact appearance of standard system button tabs (`smudge.button_hints`), and added native landscape button hint rendering to `LuaRunner` so button tabs align with the active theme in both portrait and landscape.
+- Eliminated redundant and duplicated information across Desk Stand layouts: removed duplicate digital time text from Minimal Studio, removed duplicated clock time and day-of-year counters from landscape styles, and refined vertical progress bar spacing to prevent text-outline collisions.
+- Upgraded **Wordle** (`apps/wordle/`) to **v1.1.0** in the App Store catalog (`apps/catalog.json`):
+  - Expanded secret word bank to a full 3,103 5-letter binary word dictionary (`words.bin`) generated from the complete word list.
+  - Implemented random-access offset reading support in `smudge.read_file(filename, [len], [offset])` in `LuaRunner`, allowing zero-RAM secret word lookups directly from flash/SD.
+  - Implemented full game state persistence across app exits and device sleep (`wordle_state.dat`), saving secret word, all past guesses with tile evaluations, in-progress typed letters, and keyboard cursor position so players can resume where they left off.
+  - Fixed duplicate letter evaluation in `evaluate_guess` where surplus letters in a guess would erroneously mark valid secret letters as absent on the keyboard.
+- Renamed *Tetris* (`apps/tetris/`) to **Block Drop** (`apps/blockdrop/`) across the app package, on-device App Store catalog (`apps/catalog.json`), documentation, and screenshots to adhere to trademark naming guidelines, releasing **Block Drop v1.0.1**.
+
+### Fixed
+
+- Fixed input latency, unresponsive controls, button mapping, and out-of-memory errors in *Chess* (`apps/chess/`):
+  - Updated hardware controls per device layout: mapped bottom front buttons (Buttons 3/4) to Up and Down, and top side buttons to Left and Right, matching on-screen button hints (`[Menu] [Select] [Up] [Down]`).
+  - Fixed sluggish menu navigation by rendering the game menu overlay directly onto the active framebuffer without clearing the screen or reloading 96 piece sprite files from SD card, reducing menu cursor latency from ~500 ms to under 2 ms.
+  - Implemented fast partial board redrawing for cursor movement and piece selection, redrawing only the affected squares instead of full-board redraws for instantaneous responsiveness.
+  - Decoupled player move rendering and AI thinking: player moves and `"AI thinking..."` status immediately render on the display, followed by a 150 ms delay before alpha-beta search begins so players see their move before AI computation.
+  - Implemented directional valid-move navigation: when a piece is selected, pressing Up, Down, Left, or Right navigates the cursor to the nearest legal move in that spatial direction on the board (instead of cycling moves in arbitrary move-generator array order), with smooth wrap-around along the active axis.
+  - Centered board layout and coordinates dynamically using device metric helpers (`smudge.get_bounds` and `smudge.get_metrics`) with clean double-bordered square cursor.
+  - Optimized memory footprint to strictly stay under the 76,800-byte ESP32-C3 hardware DRAM limit (`SMUDGE_X3_CONSTRAINTS=1`): modular chunk loading order, elimination of string churn, and zero-allocation move generation during search.
+  - Fixed application icon to an upright, solid black knight.
+- Fixed out-of-memory error on ESP32-C3 hardware when launching Desk Stand (`apps/dashboard/`) after updating from the App Store:
+  - Eliminated runtime `dofile("styles.lua")` compilation peak by merging all layouts back into a single streamlined `main.lua`, using `local` static tables and functions to avoid global environment churn and redundant AST allocations.
+  - Released Wi-Fi stack memory (`WiFi.mode(WIFI_OFF)`) in `AppStoreActivity::onExit()` so all ~50 KB of network DRAM is immediately restored to the system heap before launching applications.
+  - Released Desk Stand v1.0.2 in the on-device App Store catalog (`apps/catalog.json`).
+- Fixed full screen refresh flickering during style transitions in Desk Stand and Lua applications: updated `LuaRunner` (`l_fullRefresh`) to defer full e-ink display refreshes until after `on_draw` renders the new layout into the framebuffer, eliminating stale-buffer flashes.
+- Fixed Desk Stand landscape layout clipping and overlap on physical devices by switching the display renderer to 800x480 (`smudge.set_orientation("landscape")`), providing full two-column side-by-side cards with clean left tab insets and automatic portrait restoration on exit.
+- Fixed Wordle word bank containing the 6-letter word "VALLEY" and duplicate "RIVER" in `apps/wordle/`, which caused impossible games where the 5-letter board could never match the secret word. Replaced with valid 5-letter words ("VITAL", "SOLAR"), expanded the curated 5-letter word bank to 221 words, added runtime length filter safeguards, and released Wordle v1.0.1 in the App Store catalog (`apps/catalog.json`).
+- Fixed calendar day highlight and clock 24H/AM/PM badge clipping in Desk Stand: replaced undersized square boxes with properly padded rounded pills centered around the glyph baseline to eliminate digit truncation.
+
+### Removed
+
+- Removed the quote card section and unneeded nested tables in Desk Stand, compressing digit segments into bitmask arrays to cut Lua compilation heap usage from ~70 KB down to ~25 KB and strictly adhere to ESP32-C3's 75 KB DRAM ceiling (`SMUDGE_X3_CONSTRAINTS=1`).
+
+## [v1.6.5.2] - 2026-10-06
+
+### Fixed
+
+- Fixed 8-pixel horizontal right offset bug in the Applications launcher for SD card package icons (`src/activities/apps/ApplicationsActivity.h`), ensuring all dynamically loaded App Store apps with `icon.raw` align with built-in system applications (`metrics.contentSidePadding + 16`).
+- Fixed date query in Lua applications on physical hardware to query the battery-backed RTC chip and timezone offset via `smudge.get_date()` / `smudge.date()`, preventing un-synchronized POSIX `"Jan 1"` displays on devices without active Wi-Fi.
+
+### Removed
+
+- Decoupled downloadable applications from the core firmware: removed hardcoded application IDs and baked-in icons from the launcher (`src/activities/apps/ApplicationsActivity.h`) so that all App Store and SD card applications dynamically load their own 32x32 `icon.raw`.
+- Removed obsolete, dead C++ application activities and large baked-in asset headers (`WordleActivity.h`, `TetrisActivity.h`, `SudokuActivity.h`, `TwoZeroFourEightActivity.h`, `BlackjackActivity.h`, `CodexActivity.h`, `DailyOfficeActivity.h`, `DiceSimActivity.h`, `LifeCounterActivity.h`, `RosaryActivity.h`, `assets/`, `codex/`), reducing firmware flash footprint and eliminating duplicated logic with App Store packages.
+- Removed unused application icon enums and flash assets (`Dice`, `Wordle`, `LifeCounter`, `Rosary`, `Sudoku`, `TwoZeroFourEight`, `Blackjack`, `Tetris`, `DailyOffice`, `Codex`) from `UIIcon` in `src/components/themes/BaseTheme.h` and `src/components/themes/lyra/LyraTheme.cpp`.
+
+### Added
+
+- Added comprehensive icon converter utility (`scripts/convert_icon.py`) with terminal ASCII `view`, `raw2png`, `png2raw`, and `header` generation commands, along with complete format and design specifications in `apps/README.md`.
+
+## [v1.6.5.1] - 2026-10-03
+
+### Fixed
+
+- Hardened on-device App Store application downloads and error reporting (`src/activities/apps/AppStoreActivity.h`):
+  - Added Wi-Fi connection check before starting app installations to prevent silent timeouts on dropped connections.
+  - Added pre-download validation of application target directories on SD card storage.
+  - Added automatic 3-stage retry loop with transport switching (`WOLFSSL` -> `ESP_HTTP` -> `WOLFSSL`) and 500ms backoff per file.
+  - Differentiated between `Storage Error` (SD card write-lock, full card, or filesystem failure) and `Network Error` (Wi-Fi disconnect or TLS handshake timeout).
+  - Enhanced the error screen's "Retry" action to automatically retry the failed application installation instead of resetting to catalog fetch.
+
+### Removed
+
+- Obsolete release asset `daily_office_sd_package.zip`: Divine Worship Daily Office is now distributed and installed as a standalone modular application directly via the on-device App Store (`apps/dailyoffice/`).
+
+## [v1.6.5] - 2026-10-03
+
+### Added
+
+- Web Portal **Applications** Manager tab (`/applications`), allowing users to browse installed SD card applications with live 32x32 pixel logos, download or move applications to their PC as `.zip` packages, delete applications, and drag-and-drop or select folders and `.zip` archives for instant on-device installation.
+- Native streaming section reader `smudge.find_section(path, tag, [endPrefix], [maxBytes])` (aliased as `smudge.find_file_section`) in `LuaRunner` with 512-byte stack chunk buffer via `HalFile`, enabling memory-constrained devices (ESP32-C3) to search and extract individual liturgical propers, appointed psalms, and scripture lessons directly from SD card storage with zero heap fragmentation.
+- Developer-oriented extensions to the `smudge.*` Lua standard library:
+  - Full e-paper waveform refresh control via `smudge.full_refresh()` and `smudge.refresh([full])` to eliminate ghosting during high-contrast transitions.
+  - Pixel buffer inversion operations `smudge.invert_rect(x, y, w, h)` and `smudge.invert()` / `smudge.invert_screen()` for instant visual feedback and inverted banners.
+  - Geometry and hit-testing helper `smudge.in_rect(px, py, rx, ry, rw, rh)` / `smudge.point_in_rect` for streamlined touch handling.
+  - Triangle drawing primitive `smudge.triangle(x1, y1, x2, y2, x3, y3, [filled], [thickness], [color])` with outline stroke and scanline fill rasterization.
+  - Hardware and capability queries: `smudge.has_touch()`, `smudge.get_battery()`, and `smudge.get_device()`.
+  - Sandboxed file I/O operations for applications: `smudge.write_file(path, content, [append])`, `smudge.list_files([dir])`, and `smudge.delete_file(path)`.
+  - Native modal popup dialog helper `smudge.popup(message)` / `smudge.draw_popup`.
+- Classical engraved coin artwork for *Dice Roller* featuring a Roman laureate emperor bust face (Heads) and heraldic Roman eagle with laurel wreath backside (Tails) rendered via `smudge.draw_sprite()`.
+- Overlapping card layout in *Blackjack* ensuring hands with 5+ cards automatically step and fit cleanly on-screen without clipping.
+- Online App Store application (`AppStoreActivity.h`) connecting over Wi-Fi directly to the CrossSmudge GitHub repository (`apps/catalog.json`), featuring a two-level catalog and detail flow:
+  - Catalog list view with 32x32 1-bit icons, app name, author, version tags, and status pills (`[ Installed ]`, `[ Update ]`, `[ Install ]`).
+  - App detail view featuring a 2x-scaled 64x64 hero icon in an embossed badge frame, developer attribution, version tags, installation status, full multi-line description, and package details.
+  - One-click Install, Upgrade, Reinstall, and Uninstall with recursive directory deletion (`Storage.removeDir`) and automatic subdirectory creation during GitHub downloads, with full physical button and touchscreen hit-testing.
+- Converted all 11 applications (*2048*, *Blackjack*, *Codex: Ink & Iron*, *Dice Roller*, *Divine Worship: Daily Office*, *Holy Rosary*, *Life Counter*, *Sudoku*, *Tally Counter*, *Tetris*, and *Wordle*) into standalone modular Lua packages with custom 32x32 1-bit icons, dynamic discovery from SD card storage, and zero hardcoded C++ apps in firmware, freeing over 246 KB of flash headroom on ESP32-C3 devices.
+
+- 15-page Chapter 1 progression in *Codex: Ink & Iron* (renaming floors to pages and acts to chapters), introducing the Scriptorium Shop on Pages 5 and 10 with an illustrated merchant, card purchases, relic offerings, healing draughts, and parchment scraping card removal.
+- 5 new monsters and encounters in *Codex: Ink & Iron* featuring 128x128 woodcut illustrations (Quill Hound, Crypt Warden, Spine Horror, The Iron Scriptor elite, and The Arch-Heretic boss) with distinct multi-turn tactical AI patterns.
+- Expanded relic collection in *Codex: Ink & Iron* with 12 relics, all equipped with custom 48x48 1-bit woodcut illustrations and framed miniature gallery presentation (Silver Quill, Iron Sigil, Vampiric Seal, Scholar's Ring, Whetstone, Monk's Rosary, Golden Bookmark, Obsidian Inkwell, Barbed Bookmark, Hourglass of Sand, Censer of Cleansing, Alchemical Flask).
+- 7 new cards expanding the *Codex: Ink & Iron* catalog to 30 verses, introducing *Sever*, *Parry & Thrust*, *Divine Aegis*, *Rebound Ward*, *Ink Siphon*, *Illumination: Transcendence*, and *Transcribe*.
+- *Codex: Ink & Iron* roguelike deckbuilder application tailored for 480x800 e-paper displays, featuring poetic Meter Couplet synergies (Blade, Ward, Script), a tactical Blot Out system, embedded woodcut artwork, and zero-allocation combat engine for ESP32-C3.
+- Multi-choice random chamber encounters in *Codex: Ink & Iron* occurring after every 2 completed combats (floors 2, 4, 6, and 8), offering 9 thematic medieval events (The Cursed Reliquary, The Scriptorium, The Alchemist's Crucible, Corridor Ambush, The Whispering Lectern, The Wandering Peddler, The Scribe's Blood Altar, The Torture Vaults, and Fountain of Shimmering Ink) with consequential decisions granting permanent strength bonuses, base ink font capacity, combat ward, relics, cards, and gold, or inflicting hazardous trap damage and mortal wounds.
+- Authentic medieval illuminated manuscript aesthetic for *Codex: Ink & Iron*, including deckle edge fiber margins, leather spine stitch markings, illuminated dividers (`── • ❖ ◈ ❖ • ──`), embossed woodcut miniature frames with rosettes, corner filigrees, and double-line card rules.
+- Split side-by-side combat encounter layout for *Codex: Ink & Iron*, featuring 128x128 Dürer-style woodcut engravings (Ink Imp, Stone Gargoyle, Cursed Scribe, Parchment Ghoul, Book Golem, Marginalia Fiend, Grand Inquisitor) on the right, with monster name, HP progress bar, status effects, intent, and rhythm on the left, plus full touch target hit-testing for hand cards and bottom action hints.
+- Four-tab grimoire system in *Codex: Ink & Iron* (`[Deck]`, `[Discard]`, `[Relics]`, `[Menu]`) accessible via Xteink X3 top buttons (`BTN_UP`/`BTN_DOWN`) or header touch, featuring dedicated views for collected relics and an in-game delve menu with options to Resume, Save & Exit to Title, Save & Exit to Applications, or Abandon Delve.
+- Visual grey banner shading (`Color::LightGray`) for 1-use Power cards (`Illumination: Flow`, `Illumination: Bastion`, `Illumination: Fury`) in combat hand and card inspector.
+- Run state persistence for *Codex: Ink & Iron* (`/.smudge/codex/run.state`), saving automatically on deep sleep or when exiting to Title/Applications, with zero SD card writes during combat turns to avoid flash wear.
+- Deck and Discard pile viewers in *Codex: Ink & Iron* mapped to Xteink X3 top-left (`BTN_UP`) and top-right (`BTN_DOWN`) buttons with floor/grimoire/discard counts in the combat header.
+- Visible combat status effect indicators (`[Str +X]`, `[Weak X]`, `[Vuln X]`, `[Poison X]`) for player and enemies in *Codex: Ink & Iron*, with clean ASCII Couplet labels, simplified Rhythm indicator, and streamlined reward screens.
+- Divine Worship: Daily Office application for the Personal Ordinariate (North American Edition) with all 7 traditional hours, 100% offline standalone support with complete liturgical propers and calendar (397 days) bundled in firmware flash and auto-installed to SD card (/.smudge/daily_office/), automatic day-to-day liturgical propers from device clock, and physical button list navigation.
+- Complete 150-Psalm Coverdale Psalter (including Psalm 119 sections) compressed in firmware flash and auto-unpacked to SD storage for daily psalmody.
+- Invitatory Antiphons before and after the Venite for seasons and commons, Benedictus and Magnificat Antiphons, and appointed Office Hymns (including *Iste Confessor*) with Versicle and Response.
+- Full Scripture lesson rendering for First and Second Lessons with support for offline lesson text bundles on SD card.
+- Offline package script `scripts/build_daily_office_package.py` to generate complete SD card distribution zip for Divine Worship texts, propers, and lessons.
 - EPUBs with stable page numbers can jump directly to a specific stable page from the reader menu.
 - Hidden folders can be created using the web file manager now when prefixed with a dot.
 - Choose whole numbers, one decimal, or two decimals for the book progress percentage in status bar settings.
@@ -243,6 +380,125 @@
 
 ### Changed
 
+- Renamed the Lua application API global and namespaces from `ink.*` to `smudge.*` (e.g. `smudge.clear()`, `smudge.text()`, `smudge.button_hints()`) across all 10 applications, runtime bindings, and developer documentation to match CrossSmudge branding, while maintaining `ink.*` as a backwards-compatible alias for existing scripts.
+- Added a generic 1-bit sprite drawing function `smudge.draw_sprite(x, y, w, h, data, [inverted], [dither])` (aliased as `smudge.sprite`), supporting on-demand streaming from SD card raw bitmap files, binary byte strings, or Lua byte arrays, with support for dark mode inversion and light-gray checkerboard e-paper dithering.
+- Added customizable line `thickness` (stroke width in pixels) to all 2D shape drawing primitives (`smudge.line`, `smudge.rect`, `smudge.rounded_rect`, `smudge.circle`), fixing thin coin borders in *Dice Roller* and allowing bold vector outlines across all applications.
+- Decoupled all application-specific graphics rendering (playing card suits, tetromino patterns, crucifix woodcuts, illuminated manuscript frames, and monster/relic plates) from the core C++ firmware engine into individual application packages, reducing firmware flash footprint and making apps fully standalone.
+- Streamlined App Settings by removing per-app show/hide toggles so all installed applications on SD card storage are immediately visible in the launcher, focusing the settings screen exclusively on selecting the menu sort order (`Alphabetical (A - Z)` vs. `Most Frequently Used`).
+
+### Fixed
+
+- Resolved App Store catalog fetching hangs, TLS out-of-memory errors, and render freezes on ESP32-C3 devices (`src/activities/apps/AppStoreActivity.h`):
+  - Implemented the FreeRTOS `void render(RenderLock&& lock) override` contract, routing all screen states (`CHECK_WIFI`, `FETCHING_CATALOG`, `CATALOG_READY`, `APP_DETAIL`, `DOWNLOADING`, `ERROR`) through `ActivityManager` and eliminating illegal direct `displayBuffer()` calls from the main loop thread.
+  - Added release of resident SD card fonts (`sdFontSystem.releaseForNetwork(renderer)`) before network initialization and restored them on exit (`sdFontSystem.ensureLoaded(renderer); sdFontSystem.releaseRegistry()`), freeing 20–30 KB of critical internal DRAM required for TLS handshakes on ESP32-C3 devices.
+  - Streamed GitHub `catalog.json` downloads directly to an SD temp cache file (`/.crosssmudge/cache/catalog.tmp`) via lightweight `Transport::WOLFSSL` (with fallback to `Transport::ESP_HTTP`), parsing JSON from the file stream and eliminating RAM buffering during TLS.
+  - Removed 10 sequential blocking HTTPS icon downloads from `fetchCatalog()`, loading only locally installed or cached icons during catalog fetch and deferring icon downloads to individual app detail views, reducing initial catalog load time from 30+ seconds down to 1–2 seconds.
+  - Added full interactive Retry and Back handling for physical buttons and touch in the error view (`renderError()`), ensuring clear diagnostic feedback if Wi-Fi or GitHub transfers fail.
+  - Fixed physical front button and on-screen button hint navigation in the App Store catalog list by mapping `Button::Left` (Button 3 / "Up") to previous and `Button::Right` (Button 4 / "Down") to next, and added swipe gestures and expanded touch tolerance for bottom hints.
+
+- Enhanced *Blackjack* gameplay controls, insurance, and splitting rules:
+  - Added an interactive Insurance modal prompt when the dealer's face-up card is an Ace, paying 2:1 on dealer natural blackjack.
+  - Added Double Down functionality mapped to the Select/Confirm button after initial deal.
+  - Added pair splitting mapped to the Up/Down physical front buttons with a dedicated button hint prompt when identical card ranks are dealt.
+  - Fixed pair splitting logic to strictly require matching card ranks (e.g. 8-8, K-K), preventing illegal splits on different 10-value cards (e.g. King and Queen).
+  - Fixed split hand layout and typography so active hand highlights and button hints remain legible and unclipped on 480px screens.
+- Enhanced *Codex: Ink & Iron* chamber events, navigation, and rewards:
+  - Formatted all narrative lines across all 9 chamber events to $\le 44$ characters and trimmed choice descriptions, preventing text clipping and overflowing off the screen borders on 480px e-paper displays.
+  - Removed the Back bypass button during chamber events to force players to make a choice, and routed side buttons to the Grimoire (`Deck`) and Delve (`Menu`) tabs with `eventId` persistence, allowing players to inspect cards/relics and save during events.
+  - Mapped chamber event option cycling to the Left and Right front buttons with matching `<` and `>` button hints.
+  - Updated bottom button hints in the Delve Menu tab (`deck_view.lua`) to display "Up" and "Down" instead of "<" and ">", and corrected tab navigation so the top button cycles to the previous tab and the bottom button cycles to the next tab.
+  - Removed the redundant 4th "Skip Verse" card option from the victory reward screen in favor of direct skipping via the dedicated "Skip" front button.
+- Hardened Lua runtime memory management and eliminated `abort()` panics (`src/activities/apps/lua/LuaRunner.cpp`):
+  - Replaced unbounded `std::string` heap accumulation in `smudge.find_section()` with 512-byte stack buffers and `luaL_Buffer`, eliminating bare `operator new` allocations that called `abort()` / `std::terminate` (`PC 0x422aad1d`) when free contiguous DRAM dropped below allocation request sizes on ESP32-C3 devices.
+  - Added line-by-line callback streaming to `smudge.find_section(path, tag, [endPrefix], callback)` (and `smudge.read_lines(path, callback)`), streaming sections and files from SD storage directly into Lua closures with zero C++ heap footprint.
+  - Added live DRAM headroom bounds-checking for string-return mode on ESP32-C3, safely capping `maxBytes` to remaining free heap.
+  - Switched garbage collection mode to aggressive incremental GC (`LUA_GCINC`, pause 105%, step multiplier 250%) to collect memory continuously during allocations rather than waiting for heap to double, preventing heap exhaustion on ESP32-C3 devices.
+  - Tuned system safety cushion to 3 KB (`kMinSystemSafetyBytes = 3 * 1024`), preventing premature allocation rejections when free heap drops to 10-15 KB during valid peak loads.
+  - Added proactive full GC collection prior to compiling scripts in `smudge.dofile()`, ensuring memory from previous screens is cleanly reclaimed before parsing new Lua chunks.
+  - Optimized `smudge.wrapped_text()` with single-line bypass for text fitting within max bounds, eliminating temporary C++ vector allocations.
+- Added exact ESP32-C3 hardware DRAM simulation in host builds (`LuaRunner.cpp`):
+  - Setting environment variable `SMUDGE_X3_CONSTRAINTS=1` (or building with `-DSIMULATOR_DEVICE_X3`) enforces the strict 75 KB hardware DRAM ceiling on host simulator runs, enabling deterministic testing and profiling of embedded memory constraints without hardware guesswork.
+- Resolved out-of-memory errors in *Divine Worship: Daily Office* on ESP32-C3 devices when opening Mattins and long liturgical hours:
+  - Replaced in-memory page storage with a direct zero-RAM-page disk cache architecture (`cache_hour.txt`). Formatted pages stream directly to disk as they are compiled without allocating intermediate page tables, strings, or line vectors.
+  - Reader displays pages on-demand directly from `cache_hour.txt` via `smudge.find_section()`, keeping reader memory flat (~59–60 KB) regardless of how many pages an hour has.
+  - Migrated large office hymns (`ISTE_CONFESSOR`, `DEUS_TUORUM_MILITUM`, `ECCE_JAM_NOCTIS`, `LUCIS_CREATOR_OPTIME`), antiphons, and the 30-day psalter schedule out of Lua code into on-demand SD text file `hours/hymns.txt`.
+  - Unified menu controller and reader into an ultra-lean, disciplined script, reducing peak memory from 85+ KB down to 59–71 KB across all 7 hours and 35+ pages, safely within the 75 KB hardware limit.
+- Fixed out-of-memory errors in *Codex: Ink & Iron* when clicking "New Delve" and navigating combat, shop, and scriptorium screens on ESP32-C3 devices:
+  - Modularized combat and victory reward flow into separate screen controllers (`screens/combat.lua` and `screens/reward.lua`), and decoupled narrative chamber events from consequence outcomes (`screens/scriptorium.lua` and `screens/outcome.lua`).
+  - Enforced strict token ($\le 128$ identifiers) and bytecode instruction ($\le 256$ instructions per function) budgets across all 10 game screens, preventing Lua 5.4's compiler from doubling lexer hash tables (`ls->h`, a 6 KB contiguous DRAM allocation) and proto instruction buffers.
+  - Converted card and relic instance caches in `cards.lua` and `relics.lua` to weak-valued metatables (`{ __mode = "v" }`), allowing temporary card instances to be reclaimed automatically by garbage collection.
+  - Lazy-loaded relic definitions on-demand in shop and deck view rendering rather than preloading them into baseline memory at boot, maintaining a lean baseline DRAM footprint of ~40.9 KB.
+  - Replaced line-wrapping table allocations in narrative chambers with direct centered text rendering, eliminating frame-by-frame heap churn.
+  - Reduced peak memory consumption across an entire 15-floor delve (Title -> Delve -> Combat -> Cards -> Reward -> Scriptorium -> Outcome -> Shop -> Victory) from $>85$ KB down to **74.3 KB**, successfully executing under the 75 KB ESP32-C3 hardware DRAM limit without a single allocation failure.
+- Resolved out-of-memory errors and completed casino rules in *Blackjack* (`apps/blackjack/main.lua`):
+  - Replaced 416 separate Lua table allocations (`{rank = r, suit = s}`) for the shoe with integer-encoded cards (`(suit - 1) * 13 + rank`), preallocated in-place shoe shuffling, and reusable hand tables, keeping peak DRAM consumption under **67.9 KB** across 100+ rounds of gameplay.
+  - Added an interactive **Insurance Modal Dialog** when dealer upcard is an Ace, allowing players to purchase 2:1 insurance against dealer Blackjack.
+  - Added **Double Down** functionality on the `Confirm` button (with on-screen `"Double"` button hint) during player turn when holding two cards, doubling bet, drawing one card, and standing.
+  - Added **Split** functionality for matching pairs on top/bottom buttons (`Up`/`Down`/`PageBack`/`PageForward`) and tap, displaying an on-screen `[SPLIT (Side Button / Tap)]` indicator, with multi-hand play and review.
+- Fixed card split rules and button layout in *Blackjack* (`apps/blackjack/main.lua`):
+  - Fixed rank comparison in `can_split_hand` (`card_rank` instead of `card_value`), strictly restricting splits to identical card ranks (e.g. K-K, Q-Q, 8-8) and preventing different 10-value cards (e.g. King and Queen, Jack and 10) from being split.
+  - Redesigned the Split indicator button into a crisp, high-contrast rounded pill (`SPLIT (Side Button / Tap)`) with clean padding and standard typography, eliminating Unicode glyph corruption (`?` characters) and text clipping.
+  - Corrected section header spacing and font sizing (`UI_12_FONT_ID`) for dealer and player sections, eliminating card overlap against header text and preventing text overflow in the insurance modal dialog.
+  - Verified across multiple simulator scenarios under the exact 75 KB ESP32-C3 hardware DRAM limit (`SMUDGE_X3_CONSTRAINTS=1`).
+- Restored difficulty selection modal and procedural board generation in *Sudoku* matching original C++ `SudokuActivity`:
+  - Added "SELECT DIFFICULTY" modal dialog with options for Easy, Medium, and Hard on initial startup, when activating the "New Game" button, and on game completion.
+  - Replaced the single static hardcoded puzzle with a randomized procedural board generator module (`generator.lua`) using independent diagonal 3x3 block pre-filling, randomized backtracking, and difficulty-based clue carving (Easy: 35 removed, Medium: 45 removed, Hard: 52 removed), generating unique boards in under 2ms under **68.5 KB** peak DRAM.
+  - Added run state persistence (`smudge.save("state", ...)`) to restore ongoing games across reboots, and restored full physical button and touch navigation for the difficulty picker.
+- Fixed keyboard layout and button sizing in *Wordle*:
+  - Corrected the `ok` and `clear` button widths in row 2 to include the missing inter-key spacing (`keyPad`), ensuring both buttons together span the exact width of 3 keys (`3 * keyW + 2 * keyPad`) and align seamlessly with the rows above.
+  - Updated touch hit-testing in `on_tap` to accurately map touches across the full bounding boxes of both `ok` and `clear`.
+- Hardened the Lua runtime allocator and memory management in firmware (`LuaRunner.cpp`):
+  - Eliminated illegal re-entrant `lua_gc` calls inside `customLuaAlloc` that violated Lua VM GC invariants and caused CPU `Load access fault` panics (`MTVAL 0x000000BC` at `lgc.c`). `customLuaAlloc` now cleanly returns `nullptr` on memory limit exhaustion, delegating safely to Lua's native emergency GC (`gcemergency = 1`) and raising catchable `LUA_ERRMEM` without hardware crash.
+  - Optimized `smudge.read_file()` using Lua's native `luaL_buffinitsize()` buffer, eliminating intermediate C++ `String` heap churn and out-of-memory errors on large text files.
+  - Added `smudge.get_memory()` / `smudge.memory()` API returning real-time Lua memory allocation and ESP32 system DRAM heap status (`{lua_kb, lua_max_kb, free_heap, max_alloc}`).
+  - Added incremental GC pacing (`lua_gc(L, LUA_GCSTEP, 50)`) after drawing and button/touch events to avoid GC stalls.
+
+- Fixed sideways orientation of installed application icons in the Web Portal Applications manager (`/applications`), properly rotating 90° clockwise from the pre-rotated hardware e-ink bitmap format so icons render upright on the HTML canvas.
+- Restored dynamic liturgical content in *Divine Worship: Daily Office* (`apps/dailyoffice/main.lua`):
+  - Appointed 30-Day Coverdale Psalms dynamically loaded from `psalter.txt` for Mattins and Evensong, with *Gloria Patri* after every psalm and section dividers.
+  - Appointed Scripture readings and lesson citations (First and Second Lessons) dynamically loaded from `propers.txt` and `lessons/<date>.txt` with proper versicle & response dialogs ("Here endeth the First/Second Lesson." / "Thanks be to God.").
+  - Daily Collect of the Day dynamically loaded from `propers.txt` replacing placeholder rubrics, plus minor hour collects for Terce, Sext, and None.
+  - Seasonal and common Invitatory Antiphons before and after the Venite, Benedictus Antiphons, Magnificat Antiphons, and appointed Office Hymns (*Iste Confessor*, *Deus Tuorum Militum*, *Aeterna Christi Munera*) with versicle and response pairs.
+- Restored card detail inspector and stat/cost/synergy breakdown banner in the *Codex: Ink & Iron* victory card reward picker (`apps/codex/screens/reward.lua`), including dedicated miniature frame presentation when "Skip Card Reward" is selected.
+- Fixed hardware button navigation in the *Codex: Ink & Iron* Grimoire (`apps/codex/screens/deck_view.lua`): Top and Bottom side buttons (`up`/`down` and `page_back`/`page_forward`) continuously cycle through all 4 tabs (`Deck` -> `Discard` -> `Relics` -> `Menu`), while Left and Right front buttons navigate pages within lists and options in the Menu.
+- Corrected button movement mapping in *2048* so the physical front buttons (labeled "Up" and "Down" on the bottom bar) move tiles up and down, and top side buttons move tiles left and right, matching on-screen button hints.
+- Overhauled *Tetris* and `LuaAppActivity` to faithfully match the original C++ implementation and eliminate input lag:
+  - Migrated `LuaAppActivity` screen refresh to the FreeRTOS background `renderTaskLoop()` via `Activity::render(RenderLock&&)` protected by `luaMutex_`, preventing synchronous 150-250ms main-loop display freezes and eliminating dropped or delayed button presses during real-time game loops.
+  - Fixed duplicate button release dispatching on side buttons (`BTN_UP` firing both `up` and `page_back`, and `BTN_DOWN` firing both `down` and `page_forward`), preventing double-rotation (180°) and dropped inputs.
+  - Restored authentic visual styling from the original C++ `TetrisActivity`: light gray dither background surrounding the solid white board, 2px outer black outline, center dot grid on unoccupied cells, and distinct custom fill styles for all 7 tetrominoes (Solid Black, Solid White, Segmented White, Solid Light Gray, Segmented Light Gray, Solid Dark Gray, Segmented Dark Gray).
+  - Restored full original game mechanics: natural fit and left/right wall-kick rotation on `Up` / `PageBack`, "RESET GAME?" confirmation modal on `Down` / `PageForward`, continuous 50ms hold-to-drop on `Confirm`, 150ms solid-black line clear flash animation before rows collapse, rounded Next piece preview box, and persistent game state saving on exit and restoring on launch.
+  - Integrated hardware RTC (`HalClock`) with user-configured UTC time zone offset (`smudge.get_date()`), replacing the Jan 1, 1970 fallback date.
+  - Refactored text parser and paginator to use flat string prefix encoding and 1D page arrays, reducing Lua heap allocation by over 70% and preventing memory crashes when reading long liturgical offices (Mattins, Compline, Evensong).
+- Resolved sprite rotation issue in `smudge.draw_sprite()` / `smudge.sprite()` where external 1-bit `.raw` bitmaps were rendered sideways by 90° clockwise; raw bitmaps are now drawn in direct row-major logical orientation, restoring proper upright orientation for card suits (Spades and Clubs) in *Blackjack* and all monster/relic artwork in *Codex: Ink & Iron*.
+- Resolved Out of Memory (`[Application Error not enough memory]`) failure when launching *Codex: Ink & Iron* on memory-constrained ESP32-C3 devices (Xteink X3/X4):
+  - Architected a dynamic screen-overlay loader (`set_screen`) with eager garbage collection between screen transitions, ensuring only the active screen (`screens/title.lua`, `screens/combat.lua`, `screens/reward.lua`, `screens/shop.lua`, `screens/scriptorium.lua`, `screens/deck_view.lua`) resides in memory at any given time.
+  - Converted card and relic catalogs to compact array-backed tuples with shared metatables, separated monster definitions into combat-local storage, and isolated narrative event chambers, reducing peak startup heap consumption from 155 KB down to under 50 KB.
+  - Optimized the C++ firmware Lua runner (`LuaRunner`): trimmed loaded modules to essential standard libraries (`base`, `table`, `string`, `math`, `os`), immediately freeing 12+ KB of DRAM on every app launch; added an automatic emergency double-GC sweep and memory reallocation retry before reporting out-of-memory errors.
+  - Synchronized both `.crosssmudge/applications/codex/` and `fs_/.crosssmudge/applications/codex/` package distributions.
+- Fixed *Codex: Ink & Iron* combat screen stability and layout:
+  - Removed redundant total values in parentheses (e.g. `(9 tot)`, `(8 tot)`) from couplet descriptions, preventing text overflow across card borders and improving readability in the hand cards and card inspector.
+  - Corrected Floor 1 enemy identity to **Ink Imp** (goblin perched atop an inkwell, 22 HP) matching the woodcut artwork, restoring the intended 12-monster catalog progression.
+  - Fixed combat freeze/crash caused by nested table unpacking in text wrapping (`smudge.wrapped_text()`).
+  - Added white background card fill to `draw_card_item()` and tuned combat spacing using dynamic line heights to prevent overlapping text and dividers.
+- Corrected directional movement mapping in *Sudoku* so Up/Left and Down/Right match physical button expectations while preserving display button labels.
+- Enlarged *Blackjack* playing cards from 64x90 to 84x120 for clearer visibility and balanced vertical layout on 480x800 e-paper displays.
+- Fixed button width and woodcut plate spacing on the *Codex: Ink & Iron* title screen, eliminating duplicate frame borders and preventing "Continue Delve" text from overflowing the button boundary.
+- Restored authentic native app icons for all modular packages in the Applications menu, matching native high-resolution 32x32 graphics with dithered selection backgrounds.
+- Permanently removed the extraneous Tally Counter application from firmware and package catalogs.
+- Restored authentic visual designs, layouts, and exact button mappings across all applications:
+  - **Blackjack**: Restored 32x32 playing card suit bitmaps (Spades, Clubs, dithered Hearts/Diamonds), card outlines, and exact phase button mappings (`Back`, `Deal`, `- Bet`, `+ Bet` in betting; `Back`, ``, `Hit`, `Stand` in player turn; `Back`, `Next`, ``, `` on round over).
+  - **Dice Roller**: Restored polyhedral wireframes (Coin, D4, D6, D8, D10, D12, D20 with inner wireframe), die name below shape, wrapped roll history, and buttons `Back`, `Reset`, `Dice`, `Roll`.
+  - **Divine Worship: Daily Office**: Restored 7-hour liturgical menu list with active date banner and feast liturgical color, formatted prayer reader with versicles, responses, and rubrics, and buttons `Back`, `Select`, `Up`, `Down` and `Back`, ``, `Prev`, `Next`.
+  - **Holy Rosary**: Restored 5-decade loop with connecting lines, drop strand, active bead highlight, 64x64 crucifix icon at base, and buttons `Back`, `Reset`, `Prev`, `Next`.
+  - **Sudoku**: Restored hardware button labels to `Back`, `Select`, `Up`, `Down`, and corrected directional movement mapping so the bottom "Up" button moves the cursor up, bottom "Down" button moves the cursor down, and top buttons navigate left and right columns.
+  - **Tetris**: Restored real-time gravity game loop in `on_update()` using `ink.millis()`, hold-to-drop on Confirm, 7 distinct tetromino fill styles, next piece preview, and buttons `Back`, `Drop`, `Left`, `Right`.
+  - **Wordle**: Added on-screen `reset` button below keyboard with modal confirmation dialog, auto-advance cursor to `ok` upon entering 5 letters, and restored buttons to `Back`, `Select`, `Up`, `Down`.
+  - **Codex: Ink & Iron**: Restored full illuminated manuscript deckbuilder, 128x128 monster woodcut plates, intent, rhythm, illuminated card inspector with hatching, authentic cards in hand with manuscript borders, cost/meter badges, couplet bonuses, Grimoire tabs, Scriptorium shop, 12 relics, 30 cards, and combat buttons `End Turn`, `Play`, `< Card`, `Card >`.
+- Fixed floating-point conversion crash in Lua drawing bridge (`number has no integer representation`) by safely rounding coordinates and dimensions for all graphics primitives.
+- Resolved Lua heap limit exhaustion warnings during gameplay by expanding dynamic sandbox limits (up to 192 KB on ESP32-C3 and 2 MB on PSRAM/Simulator), implementing incremental garbage collection in the game loop, and refactoring *2048* to use preallocated scratch arrays with debounced state saving on exit.
+
+
+- Redesigned The Grand Inquisitor boss artwork in *Codex: Ink & Iron* as an ominous witch-hunter judge with an inquisitor's broad-brimmed peaked hat, dark hooded mantle, iron gorget, and executioner blade, removing the previous papal mitre and clerical robes.
 - PNG, XTC, and image-dithering scratch buffers use fewer heap allocations to reduce fragmentation.
 - The shared settings catalog keeps its initial allocation instead of retaining unused vector capacity.
 - SPI SD-card transfers are batched through the ESP32 hardware FIFO for faster reads.
@@ -256,6 +512,12 @@
 
 ### Fixed
 
+- Replaced solid black title rectangle on 1-use Power cards (`Illumination: Flow`, `Illumination: Bastion`, `Illumination: Fury`) in *Codex: Ink & Iron* with medieval woodcut diagonal hatching (`///`) and a 1px white knockout text halo, ensuring complete readability on 1-bit monochrome displays.
+- Inverted 1-bit coordinate orientation and bitmap packing for the *Codex: Ink & Iron* launcher icon and monster sprites, restoring clean black ink rendering on 1-bit e-paper displays.
+- Card draw turn bonus from `Illumination: Flow` in *Codex: Ink & Iron*, proper exhaustion of 1-use Power cards upon play instead of being recycled into the discard pile, and run state saving on sleep transitions.
+- Divine Worship: Daily Office reader memory optimization using a contiguous text pool and compact line offsets, preventing heap fragmentation and out-of-memory crashes on ESP32-C3 devices when rendering long offices such as Mattins.
+- Divine Worship: Daily Office prayer reader typography, section heading rules, rubric indentations, right-edge text margins, page-height budgeting to prevent button overlaps, and app icon portrait orientation.
+- Divine Worship: Daily Office Little Hours (Prime, Terce, Sext, None) and Compline now correctly preserve their fixed traditional psalms, Little Chapters, and collects instead of being overridden by the 30-day psalter, with optional Collect of the Day recitation added to Terce, Sext, and None.
 - The web EPUB optimizer now accepts books that use standard Adobe or IDPF font obfuscation, while leaving DRM-protected books unchanged.
 - Frontlight schedule time pickers now use the compact number keypad from Go To screens.
 - X4 Classic's left/right tilt direction labels now match the physical page-turn direction.
@@ -270,7 +532,7 @@
 - EPUB dictionary lookup can select an individual part of a hyphenated word.
 - Short Power-button frontlight and touchscreen shortcuts in EPUB books no longer run the configured long-press action.
 - Silent restarts now preserve the frontlight state instead of applying wake or schedule settings.
-- The Home button now returns from Status Bars to the previous menu instead of leaving the reader.
+- The Home button now returns from Customize Status Bar to the previous menu instead of leaving the reader.
 - OPDS book downloads can follow secure redirects without sharing catalog credentials with the download host.
 - Larger EPUB stylesheets work on PSRAM readers, including rules that hide duplicate images.
 - JPEG-heavy EPUBs can use PSRAM for decoding on supported readers, leaving internal memory available for reading.
@@ -352,8 +614,8 @@
 
 - EPUB tables now lay out a row at a time in both Incremental and Full Section indexing, keeping regular tables readable without whole-table buffering.
 - Touch support for Seeed Studio Sticky
-- Nearby File Transfer can send EPUB, TXT, XTC, XTCH, PNG, and BMP files directly between two CrossInk devices without a Wi-Fi network.
-- Recent Books and image-file long-press actions can send files directly to a nearby CrossInk device.
+- Nearby File Transfer can send EPUB, TXT, XTC, XTCH, PNG, and BMP files directly between two CrossSmudge devices without a Wi-Fi network.
+- Recent Books and image-file long-press actions can send files directly to a nearby CrossSmudge device.
 - Dictionary lookup and lookup history
 - EPUB books can use a dedicated SD-card dictionary font while keeping a different reader font.
 - EPUB books can set a dedicated dictionary font size independently of the reader font size.
@@ -414,7 +676,7 @@
 - EPUBs with book-specific built-in fonts no longer load an unnecessary global SD-card font, and custom fonts retain ligatures.
 - EPUB styling choices apply before style caches load; CSS-heavy books use less temporary memory; and disabling Embedded Style consistently skips unused stylesheet work.
 - EPUB layout now keeps CJK ruby and spaces, Russian paragraph continuations, Focus Reading, underline/strikethrough runs, and right-to-left text correct.
-- EPUBs with flowing `<br> ` elements, image-led or decorative chapter headings, unsupported images, and dense final pages now lay out without excess gaps, clipping, dropped images, or misleading low-memory warnings.
+- EPUBs with flowing `<br>` elements, image-led or decorative chapter headings, unsupported images, and dense final pages now lay out without excess gaps, clipping, dropped images, or misleading low-memory warnings.
 - EPUB footnote and cross-reference previews now show complete notes, including targets in the middle of a paragraph.
 - Saved EPUB positions, clipping highlights, and selections now stay accurate after font, orientation, or indexing changes; selections also remain readable in dark mode and on memory-tight pages.
 - Dictionary misses can switch dictionaries without leaving the reader, and dictionary read failures now report an error instead of a false “not found.”
@@ -422,6 +684,20 @@
 - Manual refreshes preserve EPUB and TXT text anti-aliasing; XTC and XTCH status bars show the configured time-left estimate.
 - Watchdog panics with captured diagnostics open crash reporting, while reset-only events return normally; power-button wake timing no longer depends on SD-card startup.
 - The web file manager and uploads now handle simulator/device ports and stalled connections safely; unsupported settings stay hidden, and the optimizer removes empty chapter stubs without breaking table-of-contents links.
+
+## [v1.4.0.1.1] - 2026-08-01
+
+### Added
+- CrossSmudge custom branding and ink-spatter splash graphics.
+- Applications menu 
+- Wordle
+- Dice sim
+- 2048
+- Rosary
+- Sudoku
+- Life Counter
+- App setting to re order, or hide/show apps
+- Custom OTA update endpoint pointing to CrossSmudge GitHub releases.
 
 ## [v1.4.0.1] - 2026-07-28
 
@@ -434,8 +710,8 @@
 ### Added
 
 - Dashboard UI theme for the Home screen, showing the current book cover and reading stats.
-- Nearby Position Sync for sending or applying the current EPUB position between two CrossInk devices over ESP-NOW.
-- Web EPUB optimizer support for CrossInk location metadata, so optimized EPUBs can keep better progress and stable page numbers.
+- Nearby Position Sync for sending or applying the current EPUB position between two CrossSmudge devices over ESP-NOW.
+- Web EPUB optimizer support for CrossSmudge location metadata, so optimized EPUBs can keep better progress and stable page numbers.
 - Reading Stats support for XTC and XTCH books, including reader menus, Home and sleep screen stats, mark finished, delete stats, and preserving stats when clearing book caches.
 - Web file manager image previews, so PNG, JPEG, BMP, GIF, and WebP files can be viewed inline before downloading.
 
@@ -484,7 +760,7 @@
 - File Browser now indexes large SD-card folders so directories with many books can be browsed without loading every filename into memory at once.
 - EPUB text clipping with saved highlights, clipping lists, and Kindle-style `/My Clippings.txt` export.
 - `Create Clipping` is now available as a reader shortcut for short/long Power, long-press Menu, and long-press Back actions.
-- Per-book EPUB options for font, layout, styling, reading aids, and render modes, including `CrossInk Default`, `Balanced`, and `Light` modes for difficult books.
+- Per-book EPUB options for font, layout, styling, reading aids, and render modes, including `CrossSmudge Default`, `Balanced`, and `Light` modes for difficult books.
 - Arena allocator (`lib/Memory/Arena.h`) for burst-then-discard allocation patterns - reduces heap fragmentation during EPUB parsing and page layout over long reading sessions.
 - Optimized EPUBs now store location metadata at `META-INF/x-locations.json`.
 - X3 SD-card writes now use the RTC for file timestamps when the clock is available.
@@ -524,15 +800,15 @@
 
 ### Added
 
-- `File Browser Display` in `Settings >  System >  Files & Cache` for choosing one-line or two-line file browser rows across all themes, while preserving Minimal users' existing two-line display on upgrade.
-- `Hide File Extension` in `Settings >  System >  Files & Cache` for expanding file-browser filenames by hiding the right-side extension label.
+- `File Browser Display` in `Settings > System > Files & Cache` for choosing one-line or two-line file browser rows across all themes, while preserving Minimal users' existing two-line display on upgrade.
+- `Hide File Extension` in `Settings > System > Files & Cache` for expanding file-browser filenames by hiding the right-side extension label.
 - Device Name in Settings > System > Device for customizing the KOReader Sync and Nearby Stats Sync device label.
 - Additional shortcut options and new ability to add custom shortcuts for Long-press Back Action.
 - Delete Reading Stats actions in the EPUB reader and book action menus for clearing one book's stats without deleting its cache.
 
 ### Changed
 
-- CrossInk settings now save to `/.crosspoint/crossink-settings.json`, with a one-time fallback migration from `/.crosspoint/settings.json`, so switching between firmware builds is less likely to reset preferences.
+- CrossSmudge settings now save to `/.crosspoint/crosssmudge-settings.json`, with a one-time fallback migration from `/.crosspoint/settings.json`, so switching between firmware builds is less likely to reset preferences.
 - The X3 clock visibility setting is now phrased as `Hide Clock`, with existing `Show Clock` preferences migrated to the matching hide behavior.
 
 ### Fixed
@@ -590,7 +866,7 @@
 ### Added
 
 - EPUB reading-position improvements, including bookmark anchors, bookmark preview snippets, and optional chapter/book time-left estimates.
-- Nearby Reading Stats sync with separate totals for this device and all synced CrossInk readers.
+- Nearby Reading Stats sync with separate totals for this device and all synced CrossSmudge readers.
 - Per-server OPDS filename settings so downloaded books can use either Author - Title or Title - Author.
 - EPUB render heap diagnostics that include the largest allocatable block, not just total free heap.
 
@@ -633,7 +909,7 @@
 
 ### Changed
 
-- Modified upstream "page-as-sleep" behavior into a new `Sleep Screen >  Quick Resume` option, which also keeps `Quick Resume on Timeout` on, and renamed the timeout-only toggle.
+- Modified upstream "page-as-sleep" behavior into a new `Sleep Screen > Quick Resume` option, which also keeps `Quick Resume on Timeout` on, and renamed the timeout-only toggle.
 - Improved reader and browser menu behavior by moving the Footnotes shortcut above Select Chapter, wrapping long book titles in action menus, and reducing progress-screen repaint work during OPDS and SD font downloads.
 
 ## [v1.2.11.1] - 2026-05-15
@@ -644,7 +920,7 @@
 
 ### Fixed
 
-- Lyra Carousel is now included by activating the build flag `DCROSSINK_ENABLE_LYRA_CAROUSEL=1`
+- Lyra Carousel is now included by activating the build flag `DCROSSSMUDGE_ENABLE_LYRA_CAROUSEL=1`
 
 ---
 
@@ -685,7 +961,7 @@
 - More flexible reader controls, including orientation-aware front/side button settings, nav-only or all-button front inversion, tilt page turn shortcuts, and side-button long-press rotation actions.
 - Per-session auto page turn interval picker with values from 5 to 120 seconds.
 - File Browser Home/Back long-press action for toggling hidden files and folders.
-- EPUB rendering and diagnostics improvements, including visible `<hr> ` separators and heap logs around section rebuilds, image extraction, page serialization, and sleep-cache rebuilds.
+- EPUB rendering and diagnostics improvements, including visible `<hr>` separators and heap logs around section rebuilds, image extraction, page serialization, and sleep-cache rebuilds.
 - Reader font coverage for block redactions, black-square ornaments, Greek category letters, and turned-comma punctuation (PR #104).
 - Simulator tools for testing sleep/wake behavior and smoke-testing common screens and EPUB reader menus.
 
@@ -702,7 +978,7 @@
 - RoundedRaff home-menu, keyboard, and button-hint rendering issues so Settings remains reachable and compact labels no longer overlap or disappear.
 - Font and glyph handling now reduces persistent SD-card font advance-cache memory, releases optional font caches before image extraction only when heap is tight, and shows a visible replacement symbol when compact UI fonts lack `U+FFFD`.
 - KOReader Sync authentication diagnostics and an in-reader sync crash, including clearer handling when a server or proxy returns non-JSON content.
-- EPUB text rendering for redactions, whitespace-only XHTML text nodes, simple black CSS span backgrounds, list bullets in `<li> <p> ...</p> </li> ` items, and very long base64-like text runs.
+- EPUB text rendering for redactions, whitespace-only XHTML text nodes, simple black CSS span backgrounds, list bullets in `<li><p>...</p></li>` items, and very long base64-like text runs.
 - EPUB image, thumbnail, and section-rebuild stability so image-heavy chapters use less temporary memory, scale images more reliably, avoid stale dimensions, and suppress optional image work earlier under heap pressure.
 - EPUB low-memory and cache safety now skips optional next-chapter indexing and sleep-page cache rebuilds when heap is tight, fails safely with a malformed-book warning and Home exit path, rebuilds incompatible fork-written caches, and handles low-memory CSS parsing, truncated SD writes, invalid serialized strings, and failed temp-cache promotion.
 - Home no longer crashes after clearing reading cache when the source EPUB cache is missing.

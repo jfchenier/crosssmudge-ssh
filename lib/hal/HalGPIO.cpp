@@ -159,7 +159,7 @@ void HalGPIO::begin() {
                             : x3IsUc8279  ? BoardConfig::Board::XteinkX3Uc8279
                                           : BoardConfig::Board::XteinkX3);
 
-  // CrossInk's X3 override/cache remains authoritative. X4 has no equivalent
+  // CrossSmudge's X3 override/cache remains authoritative. X4 has no equivalent
   // local override, so use the SDK's factory-aware controller selection before
   // SPI claims the display pins.
   if (deviceIsX4()) {

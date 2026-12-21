@@ -94,7 +94,7 @@ void BackupStatsActivity::render(RenderLock&&) {
 
 void BackupStatsActivity::runBackup() {
   const bool success =
-      recovering ? GlobalReadingStats::restoreBackup((std::string("/.crossink-stats-backup/") + backupFileName).c_str())
+      recovering ? GlobalReadingStats::restoreBackup((std::string("/.crosssmudge-stats-backup/") + backupFileName).c_str())
                  : backupGlobalStats(true, backupFileName, sizeof(backupFileName));
   state = success ? SUCCESS : FAILED;
   requestUpdate();

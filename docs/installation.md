@@ -25,10 +25,10 @@ reader. See [Languages](./languages.md) for setup and recovery.
 
 #### For new installs and updates.
 
-Flashing means writing the CrossInk firmware (the reader's software) onto the device. Inky does this from your browser over a USB cable. Use a browser that supports it, such as Chrome or Edge.
+Flashing means writing the CrossSmudge firmware (the reader's software) onto the device. Inky does this from your browser over a USB cable. Use a browser that supports it, such as Chrome or Edge.
 
 1. Connect your reader to your computer with a USB-C cable.
-2. Open [https://inky.crossink.dev/#flash-tools](https://inky.crossink.dev/#flash-tools) and select your device model.
+2. Open [https://inky.crosssmudge.dev/#flash-tools](https://inky.crosssmudge.dev/#flash-tools) and select your device model.
 3. The latest version is selected for you. To go back to an earlier build, pick it from the dropdown.
 4. Choose the firmware option you want to install.
 5. Click **Flash Firmware** and follow the prompts.
@@ -47,20 +47,20 @@ The reader returns to the Home screen once the drive is ejected or the cable is 
 
 ## SD Card Firmware Update
 
-#### For installing newer versions of CrossInk. Can be used by USB locked devices.
+#### For installing newer versions of CrossSmudge. Can be used by USB locked devices.
 
 1. Follow the steps from the Web Installation method above. Inky has an option to download the firmware instead of flashing over USB.
 2. Copy the downloaded `firmware-*.bin` file to your SD card. It can go in any folder.
 3. On the reader, go to **Settings > System > SD Card Firmware Update**, choose the `.bin` file, and confirm the update.
 4. Do not turn the reader off until the update finishes.
 
-If your reader already runs CrossInk, **Settings > System > Check for Updates** can also check for the latest version and install it over Wi-Fi.
+If your reader already runs CrossSmudge, **Settings > System > Check for Updates** can also check for the latest version and install it over Wi-Fi.
 
 ## USB Locked Devices
 
 Some devices ship with USB data transfer turned off, so a computer cannot flash them. If that is yours:
 
-1. Open [https://inky.crossink.dev/#flash-tools](https://inky.crossink.dev/#flash-tools) and tick **I have a locked device** at the top.
+1. Open [https://inky.crosssmudge.dev/#flash-tools](https://inky.crosssmudge.dev/#flash-tools) and tick **I have a locked device** at the top.
 2. The latest version is selected for you. To go back to an earlier build, pick it from the dropdown.
 3. Choose the firmware option you want to download.
 4. Click **Download update.bin** and follow the instructions on the page.

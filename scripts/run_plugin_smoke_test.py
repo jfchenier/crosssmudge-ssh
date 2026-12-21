@@ -61,7 +61,7 @@ def main():
                 archive.writestr('plain.txt', 'plain resource')
         tilt_preferences = {'tiltPageTurn': 1, 'tiltPageTurnDirection': 2, 'tiltNextPageOnly': 1, 'tiltSensitivity': 2}
         if args.env == 'simulator':
-            write('/.crosspoint/crossink-settings.json', tilt_preferences)
+            write('/.crosspoint/crosssmudge-settings.json', tilt_preferences)
         event_attempts = []
         encoded_downloads = set()
         forbidden_requests = []
@@ -228,7 +228,7 @@ def main():
                     settings_body, _ = request('/api/settings')
                     settings = {row['key']: row for row in json.loads(settings_body)}
                     assert settings['shortPwrBtn']['value'] == last_action
-                    saved = json.loads((sd / '.crosspoint/crossink-settings.json').read_text())
+                    saved = json.loads((sd / '.crosspoint/crosssmudge-settings.json').read_text())
                     assert all(saved[key] == value for key, value in tilt_preferences.items()), saved
                 elif args.env == 'simulator-X3':
                     settings_body, _ = request('/api/settings')
@@ -240,7 +240,7 @@ def main():
                         settings_body, _ = request('/api/settings')
                         settings = {row['key']: row for row in json.loads(settings_body)}
                         assert settings['tiltSensitivity']['value'] == value
-                        saved = json.loads((sd / '.crosspoint/crossink-settings.json').read_text())
+                        saved = json.loads((sd / '.crosspoint/crosssmudge-settings.json').read_text())
                         assert saved['tiltSensitivity'] == value
                     request('/api/settings', {'tiltSensitivity': 255})
                     settings_body, _ = request('/api/settings')

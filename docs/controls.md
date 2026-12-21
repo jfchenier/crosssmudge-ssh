@@ -333,7 +333,7 @@ pause while Quick Lock is active.
 
 When a shortcut is mapped to **Footnotes**, it opens the page-reference selector
 (or a list fallback) while reading. If the current page has only one footnote,
-CrossInk opens that referenced page directly.
+CrossSmudge opens that referenced page directly.
 
 The **Quick-return from Footnotes** setting controls whether the Power button
 acts like Back after opening a footnote page. It appears under **Settings >

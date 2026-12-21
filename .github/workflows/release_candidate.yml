@@ -70,15 +70,18 @@ jobs:
         shell: bash
         run: |
           # Use the ignored PlatformIO override so About reports the checkout's Git state.
-          printf '[crossink]\nversion = %s-RC\n' "$RC_BRANCH_RAW" > platformio.local.ini
+          printf '[crosssmudge]\nversion = %s-RC\n' "$RC_BRANCH_RAW" > platformio.local.ini
 
-      - name: Build CrossInk
+      - name: Build CrossSmudge
         shell: bash
         env:
+          CROSSSMUDGE_RELEASE_VERSION: "1"
           CROSSINK_RELEASE_VERSION: "1"
           CROSSINK_ASSET_BASE_URL: ${{ vars.CROSSINK_ASSET_BASE_URL }}
           CROSSINK_FONT_BASE_URL: ${{ vars.CROSSINK_FONT_BASE_URL }}
+          CROSSSMUDGE_RC_BRANCH: ${{ env.RC_BRANCH_RAW }}
           CROSSINK_RC_BRANCH: ${{ env.RC_BRANCH_RAW }}
+          CROSSSMUDGE_RC_HASH: ${{ env.RC_HASH_SHORT }}
           CROSSINK_RC_HASH: ${{ env.RC_HASH_SHORT }}
         run: pio run -j1 -e ${{ matrix.environment }}
 

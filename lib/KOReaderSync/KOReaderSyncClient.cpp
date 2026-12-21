@@ -545,7 +545,7 @@ void fillProgressJson(JsonObject item, const KOReaderProgress& progress) {
   item["progress"] = progress.progress;
   item["percentage"] = progress.percentage;
   item["device"] = progress.device;
-  // Before per-reader ids every CrossInk reader sent "crossink-device"; the
+  // Before per-reader ids every CrossInk reader sent "crosssmudge-device"; the
   // server compares a reader's first write against that shared row. Only a
   // server confirmed to be CrossPoint Sync (default or self-hosted) gets the
   // per-reader id, which its change feed needs: other KOSync servers keep the
@@ -553,7 +553,7 @@ void fillProgressJson(JsonObject item, const KOReaderProgress& progress) {
   char readerIdBuffer[32];
   if (KOREADER_STORE.getServerSupport() != SyncServerSupport::SUPPORTED ||
       !KOReaderSyncClient::readerId(readerIdBuffer, sizeof(readerIdBuffer))) {
-    snprintf(readerIdBuffer, sizeof(readerIdBuffer), "crossink-device");
+    snprintf(readerIdBuffer, sizeof(readerIdBuffer), "crosssmudge-device");
   }
   item["device_id"] = static_cast<const char*>(readerIdBuffer);
   if (progress.position.has_value() && KOREADER_STORE.supportsRichProgress()) {
@@ -755,7 +755,7 @@ KOReaderSyncClient::Error KOReaderSyncClient::getProgressChanges(const uint32_t 
   page = {};
   if (!KOREADER_STORE.hasCredentials()) return request.finish(NO_CREDENTIALS);
   char reader[32];
-  if (!readerId(reader, sizeof(reader))) snprintf(reader, sizeof(reader), "crossink-device");
+  if (!readerId(reader, sizeof(reader))) snprintf(reader, sizeof(reader), "crosssmudge-device");
   uint8_t pageLimit = limit;
   for (;;) {
     Error result;
@@ -787,12 +787,12 @@ KOReaderSyncClient::Error KOReaderSyncClient::getProgressChanges(const uint32_t 
 bool KOReaderSyncClient::readerId(char* out, const size_t capacity) {
 #ifdef SIMULATOR
   // Deliberately separate from hardware identities; never overwrite a reader.
-  const int n = snprintf(out, capacity, "crossink-simulator");
+  const int n = snprintf(out, capacity, "crosssmudge-simulator");
 #else
   uint8_t mac[6]{};
   if (esp_efuse_mac_get_default(mac) != ESP_OK) return false;
   const int n =
-      snprintf(out, capacity, "crossink-%02x%02x%02x%02x%02x%02x", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+      snprintf(out, capacity, "crosssmudge-%02x%02x%02x%02x%02x%02x", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
 #endif
   return n > 0 && static_cast<size_t>(n) < capacity;
 }

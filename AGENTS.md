@@ -1,4 +1,4 @@
-# CrossInk — Shared Agent Guide
+# CrossSmudge — Shared Agent Guide
 
 This is the canonical repo instruction file.
 `CLAUDE.md` should point here so Codex and Claude read the same guidance.
@@ -150,11 +150,13 @@ SDK.
 ## Build And Verification
 
 - PlatformIO is the source of truth. Personal overrides belong in `platformio.local.ini`.
+- **Selective Builds During Development:** When working on features, fixes, or iterations, do NOT build all environments. Only compile the single relevant target (e.g., `pio run -e simulator` for UI/logic or `pio run -e default` for C3). Reserve full matrix builds (`default`, `sticky`, `x4-pro`, `simulator`) strictly for when preparing and publishing a release.
 - Host environment may be macOS, Linux, WSL, or Windows Git Bash. Check `uname -s` before recommending platform-specific shell commands.
 - Logging uses `LOG_INF`, `LOG_DBG`, and `LOG_ERR`.
 - The simulator env in this repo is `simulator`.
-- For simulator work, build from this firmware repo unless the change belongs in `crossink-simulator` itself.
+- For simulator work, build from this firmware repo unless the change belongs in `crosssmudge-simulator` itself.
 - Common validation commands:
+  - `SMUDGE_X3_CONSTRAINTS=1 .pio/build/simulator/program` to test apps and Lua under the exact 75 KB ESP32-C3 hardware DRAM limit. Always test apps with this constraint active.
   - `pio run -e simulator` for simulator-facing UI/reader work.
   - `pio run -e default` for the ESP32-C3 X3/X4 firmware.
   - `pio run -e sticky` for the ESP32-S3 Sticky firmware.
@@ -182,12 +184,19 @@ SDK.
 
 - Check `git status --short` before edits and before reporting results. Preserve unrelated user changes.
 - When resolving merge, rebase, or cherry-pick conflicts, inspect the relevant commit messages for upstream PR references such as `#2608`. Open the PR in its source repository and read its description and changed files before resolving the conflict so the intended behavior is understood.
-- Do not resolve conflicts by automatically keeping CrossInk's current implementation or by discarding the upstream change wholesale. Preserve or adapt the upstream intent unless it is already fully implemented, would introduce a regression, or would substantially and unjustifiably change CrossInk's UX or behavior. When rejecting an upstream change, state the concrete reason.
+- Do not resolve conflicts by automatically keeping CrossSmudge's current implementation or by discarding the upstream change wholesale. Preserve or adapt the upstream intent unless it is already fully implemented, would introduce a regression, or would substantially and unjustifiably change CrossSmudge's UX or behavior. When rejecting an upstream change, state the concrete reason.
 - If a referenced PR cannot be accessed, inspect the source commit diff and nearby history, then report that the PR intent could not be verified instead of guessing.
 - Do not commit unless the user explicitly asks or committing is part of the skill utilized.
 - Before staging, ensure ignored/generated/local files such as `.pio/`, `*.generated.h`, `compile_commands.json`, and `platformio.local.ini` are not included.
 - Branch names should use repo-style prefixes such as `feat/`, `fix/`, `docs/`, `refactor/`, `test/`, or `chore/`.
 - Suggested commit messages should follow `<type>: <short summary>`, using types like `feat`, `fix`, `docs`, `refactor`, `test`, `chore`, or `perf`.
+
+## App Store Releases
+
+- **Never update or publish an app to the App Store without explicit user instruction:**
+  - Do NOT modify `apps/catalog.json` or bump version numbers in `manifest.json` unless the user explicitly instructs you to publish or release an app update to the App Store.
+  - Do NOT push app updates to GitHub unless explicitly requested.
+  - When investigating bugs or answering user questions about an app, only diagnose the issue or propose changes locally—never automatically publish.
 
 ## Changelog
 

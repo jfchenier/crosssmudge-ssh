@@ -374,7 +374,7 @@ bool GlobalReadingStats::readBackup(const char* path, GlobalReadingStats& stats)
 
 bool GlobalReadingStats::restoreBackup(const char* backupPath) {
   GlobalReadingStats restored;
-  if (!backupPath || strncmp(backupPath, "/.crossink-stats-backup/", 24) != 0 || !readBackup(backupPath, restored)) {
+  if (!backupPath || strncmp(backupPath, "/.crosssmudge-stats-backup/", 27) != 0 || !readBackup(backupPath, restored)) {
     LOG_ERR("GSTATS", "Cannot validate recovery snapshot");
     return false;
   }

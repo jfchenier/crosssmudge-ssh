@@ -174,7 +174,7 @@ COLOR_KEYWORDS: dict[str, list[str]] = {
         "LOAD:",
         "ENTRY",
         "[SD]",
-        "STARTING CROSSINK",
+        "STARTING CROSSSMUDGE",
         "VERSION",
     ],
     Fore.LIGHTCYAN_EX: ["[RBS]"],

@@ -22,7 +22,7 @@ def check_recovery(program: Path, disabled: bool, release_up_first: bool, text_b
             (work / "fs_/book.txt").write_text("Touchscreen recovery test.\n" * 200)
         else:
             shutil.copy2(ROOT / "test/epubs/test_reader_rendering_matrix.epub", work / "fs_/book.epub")
-        settings_file = state / "crossink-settings.json"
+        settings_file = state / "crosssmudge-settings.json"
         settings_file.write_text(json.dumps({
             "disableReaderTouchscreen": int(disabled),
             "sideButtonChordAction": 35,  # Rotate Page 180 degrees

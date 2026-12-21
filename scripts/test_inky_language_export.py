@@ -96,7 +96,7 @@ def test_simulator(args, values):
     books = work / "fs_/books"
     books.mkdir()
     shutil.copyfile(args.book, books / "test.epub")
-    settings = state / "crossink-settings.json"
+    settings = state / "crosssmudge-settings.json"
     settings.write_text(json.dumps({"language": "EN", "uiTheme": 0}))
     # Same physical button route as the existing language-picker regression.
     actions = ["UP", "ENTER", "ENTER", "ENTER", "ENTER", "DOWN", "ENTER",

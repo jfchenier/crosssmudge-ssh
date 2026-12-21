@@ -45,7 +45,7 @@ def run(program, installer, output):
                 expected_code = "PT"
             elif case == "unfinished-save":
                 preference = {"language": "DE"}
-                (state / "crossink-settings.json.bak").write_text(json.dumps({"language": "FR"}))
+                (state / "crosssmudge-settings.json.bak").write_text(json.dumps({"language": "FR"}))
                 expected_code = "FR"
             elif case == "corrupt-cache":
                 with cache.open("r+b") as stream:
@@ -54,20 +54,20 @@ def run(program, installer, output):
                     stream.seek(-1, 1)
                     stream.write(bytes([old[0] ^ 1]))
             if preference is not None:
-                (state / "crossink-settings.json").write_text(json.dumps(preference))
+                (state / "crosssmudge-settings.json").write_text(json.dumps(preference))
             process = subprocess.run([str(program)], env=env, cwd=work, text=True, capture_output=True, timeout=25)
             log = process.stdout + process.stderr
             (output / f"{case}.log").write_text(log)
             assert process.returncode == 0, (case, process.returncode, log[-3000:])
             assert "Segmentation fault" not in log and "Assertion failed" not in log, case
-            saved = json.loads((state / "crossink-settings.json").read_text())
+            saved = json.loads((state / "crosssmudge-settings.json").read_text())
             assert saved["language"] == expected_code, (case, saved["language"])
             if case == "custom":
                 assert "Mapped ZZ-CUSTOM" in log and saved["languageCacheGeneration"] == 1, log
             if case in ("missing-cache", "corrupt-cache"):
                 assert "using English" in log, log
             if case == "unfinished-save":
-                assert not (state / "crossink-settings.json.bak").exists()
+                assert not (state / "crosssmudge-settings.json.bak").exists()
             print(f"PASS {case}: preferred language {expected_code}", flush=True)
 
 
@@ -82,7 +82,7 @@ def run_ui(program, output):
         state.mkdir(parents=True)
         languages = work / "fs_/.crossink/languages"
         languages.mkdir(parents=True)
-        settings = state / "crossink-settings.json"
+        settings = state / "crosssmudge-settings.json"
         settings.write_text(json.dumps({"language": "EN", "uiTheme": 0}))
         source = languages / "custom.yaml"
         for case in ["install", "reapply", "missing-source", "english", "invalid", "save-failure", "catalog-limit"]:
@@ -139,7 +139,7 @@ def run_ui(program, output):
             assert "Assertion failed" not in contents and "Segmentation fault" not in contents, contents
             if case in ("invalid", "save-failure"):
                 assert contents.count("Entering activity: Home") == 1, contents
-                assert "duplicate key" in contents if case == "invalid" else "crossink-settings.json.tmp" in contents
+                assert "duplicate key" in contents if case == "invalid" else "crosssmudge-settings.json.tmp" in contents
             else:
                 assert contents.count("Entering activity: Home") >= 2, contents
                 if expected_code == "ZZ":

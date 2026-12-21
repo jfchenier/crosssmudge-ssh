@@ -26,7 +26,7 @@ def run(env_name):
         work = Path(directory)
         state = work / 'fs_' / '.crosspoint'
         state.mkdir(parents=True)
-        settings_file = state / 'crossink-settings.json'
+        settings_file = state / 'crosssmudge-settings.json'
         settings_file.write_text(json.dumps({'touchReaderControls': 0, 'longPressButtonBehavior': 1}))
         with socket.socket() as probe:
             probe.bind(('127.0.0.1', 0))

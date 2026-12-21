@@ -163,6 +163,7 @@ struct ThemeMetrics {
 };
 
 enum UIIcon {
+  None,
   Folder,
   Text,
   Image,
@@ -178,7 +179,8 @@ enum UIIcon {
   Hotspot,
   Chart,
   BookCheck,
-  Plugins
+  Plugins,
+  Applications
 };
 
 // Default theme implementation (Classic Theme)
