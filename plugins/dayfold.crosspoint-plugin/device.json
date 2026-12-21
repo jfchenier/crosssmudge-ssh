@@ -1,0 +1,17 @@
+{
+  "title": "Dayfold",
+  "description": "Download Dayfold editions",
+  "config": { "file": "config.json" },
+  "token": { "file": "token.json", "path": "token" },
+  "browse": {
+    "url": "{cfg.server}/opds?token={token}",
+    "format": "xml",
+    "item": "entry",
+    "resolve_urls": true,
+    "fields": { "title": "title", "author": "name", "id": "id", "url": "link@href" }
+  },
+  "download": {
+    "dest_dir": "/News",
+    "filename": "{title}.epub"
+  }
+}

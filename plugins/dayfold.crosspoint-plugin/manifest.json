@@ -1,0 +1,9 @@
+{
+  "name": "dayfold",
+  "title": "Dayfold",
+  "description": "Browse and download Dayfold newspaper editions",
+  "author": "CrossSmudge",
+  "version": "1.0.0",
+  "mount": "settings",
+  "files": ["manifest.json", "device.json", "plugin.js"]
+}

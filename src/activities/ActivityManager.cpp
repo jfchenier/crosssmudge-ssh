@@ -49,7 +49,6 @@
 #include "home/RecentBookProgress.h"
 #include "library/LibraryActivity.h"
 #include "network/CrossPointWebServerActivity.h"
-#include "network/DailyPaperActivity.h"
 #include "network/NearbyBookTransferActivity.h"
 #include "network/NearbyStatsSyncActivity.h"
 #include "network/UsbDriveActivity.h"
@@ -1154,38 +1153,22 @@ bool ActivityManager::goToOpdsServer(const uint32_t serverIndex, const bool netw
   return true;
 }
 
-bool ActivityManager::goToDailyPaper(const bool networkBootReady) {
-#if !CROSSSMUDGE_APP_CAP_DAILY_PAPER
-  (void)networkBootReady;
-  LOG_ERR("ACT", "Today's Paper is not built into this image");
-  return false;
-#else
-  if (!networkBootReady) {
-    daily_paper::Config config;
-    daily_paper::Date date;
-    if (daily_paper::loadConfig(config) && daily_paper::today(date)) {
-      const std::string path = daily_paper::editionPath(config.folder, config.name, date);
-      if (Storage.exists(path.c_str())) {
-        daily_paper::pruneEditions(config);
-        goToReader(path);
-        return true;
-      }
-    }
-#ifndef SIMULATOR
-    silentRestartToNetwork(NetworkBootTarget::DAILY_PAPER);
-    return true;
-#endif
+void ActivityManager::goToDailyPaper() {
+  daily_paper::Config config;
+  if (!daily_paper::loadConfig(config)) {
+    // A broken file keeps the default folder but never deletes anything.
+    config = daily_paper::Config{};
+    config.keep = 0;
   }
-
-  auto activity = makeUniqueNoThrow<DailyPaperActivity>(renderer, mappedInput);
-  if (!activity) {
-    LOG_ERR("ACT", "OOM: daily paper after minimal boot (free=%u maxAlloc=%u)", ESP.getFreeHeap(),
-            ESP.getMaxAllocHeap());
-    return false;
+  const std::string path = daily_paper::newestEdition(config);
+  if (!path.empty()) {
+    LOG_INF("PAPER", "Opening %s", path.c_str());
+    goToReader(path);
+    return;
   }
-  replaceActivity(std::move(activity));
-  return true;
-#endif
+  // Nothing to open yet: editions come from a plugin catalog.
+  LOG_INF("PAPER", "No edition in %s; opening Plugins", config.folder.c_str());
+  goToPlugins();
 }
 
 void ActivityManager::goToReader(std::string path, const bool suppressBackRelease, const bool allowFastInitialRefresh,
