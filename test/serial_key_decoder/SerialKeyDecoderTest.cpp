@@ -167,3 +167,20 @@ TEST(KeyName, Names) {
   EXPECT_EQ(encodeUtf8(0xE9, buf), 2);
   EXPECT_EQ(std::string(buf), "\xC3\xA9");
 }
+
+TEST(KeyInputRouter, BackPressureBeforeQueueFills) {
+  setCaptureEnabled(false);
+  setCaptureEnabled(true);
+  int fed = 0;
+  while (hasRoom() && fed < 1000) {
+    feedSerial('a', 0);
+    fed++;
+  }
+  EXPECT_LT(fed, 1000);
+  KeyEvent out;
+  int drained = 0;
+  while (poll(out)) drained++;
+  EXPECT_EQ(drained, fed);  // nothing was dropped
+  EXPECT_TRUE(hasRoom());
+  setCaptureEnabled(false);
+}

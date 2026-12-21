@@ -758,6 +758,9 @@ ProcessResult process(bool allowed) {
   fileTransferAllowed = allowed;
 
   while (logSerial.available() > 0) {
+    // Typing into an app that has not drained its keys yet: leave the rest
+    // in the USB buffer for the next loop rather than drop keystrokes.
+    if (keyinput::captureEnabled() && !keyinput::hasRoom()) break;
     const int byteValue = logSerial.read();
     if (byteValue < 0) break;
 
