@@ -11,11 +11,13 @@
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <string>
 
 #include "GfxRenderer.h"
 #include "MappedInputManager.h"
 #include "activities/ActivityManager.h"
 #include "activities/apps/lua/LuaAppActivity.h"
+#include "activities/apps/ssh/SshTerminalActivity.h"
 
 extern GfxRenderer renderer;
 extern MappedInputManager mappedInputManager;
@@ -33,6 +35,31 @@ enum class Step { Open, Type, Settle, Dump, Done };
 
 Step step = Step::Open;
 int frames = 0;
+std::string script;  // bytes still to type
+bool scriptLoaded = false;
+
+// CROSSSMUDGE_SIMULATOR_KEYTEST_TYPE overrides the typed bytes. "\r" and
+// "\e" stand for CR and ESC, and "|" pauses 15 frames so the screen can
+// react between steps.
+void loadScript() {
+  scriptLoaded = true;
+  const char* custom = std::getenv("CROSSSMUDGE_SIMULATOR_KEYTEST_TYPE");
+  if (!custom) {
+    script.assign(kTypedBytes, sizeof(kTypedBytes) - 1);
+    return;
+  }
+  for (const char* p = custom; *p; p++) {
+    if (p[0] == '\\' && p[1] == 'r') {
+      script += '\r';
+      p++;
+    } else if (p[0] == '\\' && p[1] == 'e') {
+      script += '\x1b';
+      p++;
+    } else {
+      script += *p;
+    }
+  }
+}
 
 bool writePgm(const char* path) {
   const uint8_t* fb = display.getFrameBuffer();
@@ -66,22 +93,37 @@ void runSimulatorKeyTestTick() {
   switch (step) {
     case Step::Open:
       LOG_INF("KEYTEST", "Opening %s", appDir);
-      activityManager.replaceActivity(
-          std::make_unique<LuaAppActivity>(renderer, mappedInputManager, appDir, "Key Test", "main.lua"));
+      if (std::strcmp(appDir, "ssh") == 0) {
+        activityManager.replaceActivity(std::make_unique<SshTerminalActivity>(renderer, mappedInputManager));
+      } else {
+        activityManager.replaceActivity(
+            std::make_unique<LuaAppActivity>(renderer, mappedInputManager, appDir, "Simulator test", "main.lua"));
+      }
       step = Step::Type;
       frames = 5;
       break;
 
     case Step::Type:
-      if (!keyinput::captureEnabled()) {
+      if (!keyinput::captureEnabled() && !std::getenv("CROSSSMUDGE_SIMULATOR_KEYTEST_WAIT_FRAMES")) {
         LOG_ERR("KEYTEST", "Capture is off: app lacks the keyboard permission or failed to start");
         std::_Exit(3);
       }
-      for (size_t i = 0; i < sizeof(kTypedBytes) - 1; i++) {
-        keyinput::feedSerial(static_cast<uint8_t>(kTypedBytes[i]), 0);
+      if (!scriptLoaded) loadScript();
+      while (!script.empty()) {
+        if (!keyinput::hasRoom()) return;  // same back-pressure as the USB serial reader
+        const char c = script.front();
+        script.erase(script.begin());
+        if (c == '|') {
+          frames = 15;
+          return;
+        }
+        keyinput::feedSerial(static_cast<uint8_t>(c), 0);
       }
       step = Step::Settle;
-      frames = 10;  // lets the ESC timeout and the app's loop drain the queue
+      // Lets the ESC timeout and the app's loop drain the queue; network
+      // tests ask for more frames so a request can finish.
+      frames = 10;
+      if (const char* wait = std::getenv("CROSSSMUDGE_SIMULATOR_KEYTEST_WAIT_FRAMES")) frames = std::atoi(wait);
       break;
 
     case Step::Settle:
