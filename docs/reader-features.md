@@ -248,6 +248,12 @@ You can pick any interval from 5 to 120 seconds, and the reader can remember a
 different interval for each book. Open the Reader Menu's **More** tab and select
 **Auto Page Turn** to set it up.
 
+## Chapter List
+
+The chapter list wraps long titles onto two lines when any of the book's first 128 entries would be cut off at one line. Shorter titles keep the compact one-line list.
+
+When the table of contents is nested, for example a newspaper whose articles sit under sections, holding Up or Down jumps to the next or previous section. Holding Up inside a section goes to that section's own entry first. In a flat table of contents, holding still moves a page at a time.
+
 ## Time Left
 
 CrossSmudge can show an estimate of the time left in the current chapter or book.
