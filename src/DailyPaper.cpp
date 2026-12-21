@@ -20,21 +20,13 @@ constexpr size_t kMaxListedFiles = 64;
 bool isConfigured() { return Storage.exists(kConfigPath); }
 
 bool loadConfig(Config& out) {
-  HalFile file;
-  if (!Storage.openFileForRead("PAPER", kConfigPath, file)) return false;
-  const size_t size = file.fileSize();
-  if (size > kMaxConfigBytes) {
-    file.close();
-    LOG_ERR("PAPER", "Config is larger than %u bytes", static_cast<unsigned>(kMaxConfigBytes));
-    return false;
-  }
-  // Parse straight from the file: the config is tiny and needs no text copy.
+  // Same std::string reader as the plugin token files, so no extra JSON
+  // parser instantiation lands in the C3 image.
+  std::string text;
+  if (!Storage.readFileToString("PAPER", kConfigPath, kMaxConfigBytes, text)) return false;
   JsonDocument doc;
-  DeserializationError err(DeserializationError::EmptyInput);
-  if (size > 0) err = deserializeJson(doc, file);
-  file.close();
-  if (err) {
-    LOG_ERR("PAPER", "Config is not valid JSON: %s", err.c_str());
+  if (deserializeJson(doc, text) != DeserializationError::Ok) {
+    LOG_ERR("PAPER", "Config is not valid JSON");
     return false;
   }
 
@@ -58,7 +50,6 @@ std::string newestEdition(const Config& config) {
   HalFile dir = Storage.open(config.folder.c_str());
   if (!dir || !dir.isDirectory()) {
     if (dir) dir.close();
-    LOG_INF("PAPER", "No folder %s yet", config.folder.c_str());
     return {};
   }
   std::vector<std::string> names;
@@ -74,11 +65,12 @@ std::string newestEdition(const Config& config) {
   }
   dir.close();
 
-  const std::vector<std::string> editions = sortedEditions(std::move(names), config.name);
-  if (editions.empty()) return {};
+  sortEditions(names, config.name);
+  if (names.empty()) return {};
 
-  for (const std::string& filename : editionsToPrune(editions, config.keep)) {
-    const std::string path = config.folder + "/" + filename;
+  // Editions beyond the newest `keep`; keep == 0 keeps everything.
+  for (size_t i = config.keep == 0 ? names.size() : config.keep; i < names.size(); ++i) {
+    const std::string path = config.folder + "/" + names[i];
     clearBookCache(path);
     RECENT_BOOKS.removeByPath(path);
     if (Storage.remove(path.c_str())) {
@@ -87,7 +79,7 @@ std::string newestEdition(const Config& config) {
       LOG_ERR("PAPER", "Could not delete %s", path.c_str());
     }
   }
-  return config.folder + "/" + editions.front();
+  return config.folder + "/" + names.front();
 }
 
 }  // namespace daily_paper
