@@ -50,12 +50,16 @@ radio is off.
 
 ## Layouts
 
-Select the **Layout** line to switch between layouts. Built in:
+Select the **Layout** line to switch between layouts. US English (`us`) is
+built in. Other layouts are files on the SD card; ready-made ones are in
+[keyboard-layouts/](keyboard-layouts/):
 
-| id | Layout |
+| File | Layout |
 | --- | --- |
-| `us` | US English (QWERTY) |
-| `fr-ca` | Canadian French (the Windows/Linux "Canadian French" layout): é on the `/` key, dead ^ ¸ ¨ \` ´, « » on the key left of Z, AltGr symbols |
+| `fr-ca.layout` | Canadian French (the Windows/Linux "Canadian French" layout): é on the `/` key, dead ^ ¸ ¨ \` ´, « » on the key left of Z, AltGr symbols |
+
+Copy the file to `/.crosssmudge/keyboard/` (USB, the web file manager or the
+serial transfer) and it shows up in the list.
 
 The choice is saved in `/.crosssmudge/keyboard/keyboard.conf`. Lua apps can
 read it with `keyboard.layout()`.
@@ -63,7 +67,7 @@ read it with `keyboard.layout()`.
 ### Custom layouts
 
 Put a `<id>.layout` file in `/.crosssmudge/keyboard/` on the SD card. It shows
-up in the list, and a file named `us.layout` or `fr-ca.layout` replaces the
+up in the list, and a file named `us.layout` replaces the
 built-in one. The format is UTF-8 text, one key per line:
 
 ```

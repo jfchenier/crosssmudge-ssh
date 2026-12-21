@@ -13,8 +13,8 @@
 // BleKeyboardHost), so the keyboard reconnects by itself next time.
 //
 // Settings are in /.crosssmudge/keyboard/keyboard.conf ("layout=fr-ca").
-// Layouts are built in (us, fr-ca) or loaded from
-// /.crosssmudge/keyboard/<id>.layout, which wins over a built-in one.
+// US is built in; other layouts are loaded from
+// /.crosssmudge/keyboard/<id>.layout (a us.layout file wins over the built-in).
 namespace blekbd {
 
 // True when this firmware has the BLE keyboard host compiled in.
