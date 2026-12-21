@@ -1,0 +1,193 @@
+#include <gtest/gtest.h>
+
+#include <string>
+#include <vector>
+
+#include "TermScreen.h"
+
+using term::TermScreen;
+
+namespace {
+
+std::vector<std::string> rows(const TermScreen& t) {
+  std::vector<std::string> out;
+  for (int r = 0; r < t.rows(); r++) out.push_back(t.rowText(r));
+  return out;
+}
+
+}  // namespace
+
+TEST(TermScreen, PrintsAndWrapsText) {
+  TermScreen t(5, 3);
+  t.write("hello world");
+  EXPECT_EQ(rows(t), (std::vector<std::string>{"hello", " worl", "d"}));
+  EXPECT_EQ(t.cursorRow(), 2);
+  EXPECT_EQ(t.cursorCol(), 1);
+}
+
+TEST(TermScreen, CursorStaysOnLastColumnUntilNextChar) {
+  TermScreen t(5, 2);
+  t.write("abcde");
+  EXPECT_EQ(t.cursorRow(), 0);
+  EXPECT_EQ(t.cursorCol(), 4);
+  t.write("\r\n");
+  EXPECT_EQ(t.cursorRow(), 1);  // no extra blank line from the pending wrap
+  EXPECT_EQ(t.cursorCol(), 0);
+}
+
+TEST(TermScreen, CrLfAndScrollIntoScrollback) {
+  TermScreen t(10, 2, 10);
+  t.write("one\r\ntwo\r\nthree");
+  EXPECT_EQ(rows(t), (std::vector<std::string>{"two", "three"}));
+  ASSERT_EQ(t.scrollbackSize(), 1);
+  t.scrollView(1);
+  EXPECT_EQ(t.viewCell(0, 0).ch, static_cast<uint32_t>('o'));
+  EXPECT_EQ(t.viewCell(0, 1).ch, static_cast<uint32_t>('t'));
+  t.resetView();
+  EXPECT_EQ(t.viewOffset(), 0);
+}
+
+TEST(TermScreen, Utf8Accents) {
+  TermScreen t(10, 1);
+  t.write("\xC3\xA9t\xC3\xA9");
+  EXPECT_EQ(t.rowText(0), "\xC3\xA9t\xC3\xA9");
+  EXPECT_EQ(t.cursorCol(), 3);
+}
+
+TEST(TermScreen, BackspaceAndEraseLine) {
+  TermScreen t(10, 1);
+  t.write("abcdef\b\b\x1b[K");
+  EXPECT_EQ(t.rowText(0), "abcd");
+}
+
+TEST(TermScreen, CursorPositionAndEraseDisplay) {
+  TermScreen t(6, 3);
+  t.write("aaaaaabbbbbbcccccc");
+  t.write("\x1b[2;3H\x1b[J");
+  EXPECT_EQ(rows(t), (std::vector<std::string>{"aaaaaa", "bb", ""}));
+  t.write("\x1b[2J\x1b[H");
+  EXPECT_EQ(rows(t), (std::vector<std::string>{"", "", ""}));
+  EXPECT_EQ(t.cursorRow(), 0);
+  EXPECT_EQ(t.cursorCol(), 0);
+}
+
+TEST(TermScreen, RelativeCursorMoves) {
+  TermScreen t(10, 5);
+  t.write("\x1b[3;5H\x1b[2A\x1b[3D\x1b[C");
+  EXPECT_EQ(t.cursorRow(), 0);
+  EXPECT_EQ(t.cursorCol(), 2);
+  t.write("\x1b[99B\x1b[99C");
+  EXPECT_EQ(t.cursorRow(), 4);
+  EXPECT_EQ(t.cursorCol(), 9);
+}
+
+TEST(TermScreen, InsertAndDeleteChars) {
+  TermScreen t(8, 1);
+  t.write("abcdef\x1b[1G\x1b[2P");
+  EXPECT_EQ(t.rowText(0), "cdef");
+  t.write("\x1b[2@XY");
+  EXPECT_EQ(t.rowText(0), "XYcdef");
+}
+
+TEST(TermScreen, ScrollRegionKeepsStatusLine) {
+  TermScreen t(6, 4, 10);
+  t.write("\x1b[4;1Hstatus");
+  t.write("\x1b[1;3r\x1b[1;1H");
+  t.write("1\r\n2\r\n3\r\n4");
+  EXPECT_EQ(rows(t), (std::vector<std::string>{"2", "3", "4", "status"}));
+  EXPECT_EQ(t.scrollbackSize(), 1);
+}
+
+TEST(TermScreen, InsertDeleteLines) {
+  TermScreen t(4, 4);
+  t.write("a\r\nb\r\nc\r\nd");
+  t.write("\x1b[2;1H\x1b[L");
+  EXPECT_EQ(rows(t), (std::vector<std::string>{"a", "", "b", "c"}));
+  t.write("\x1b[M");
+  EXPECT_EQ(rows(t), (std::vector<std::string>{"a", "b", "c", ""}));
+}
+
+TEST(TermScreen, ReverseIndexAtTopScrollsDown) {
+  TermScreen t(4, 3);
+  t.write("a\r\nb\x1b[H\x1bM");
+  EXPECT_EQ(rows(t), (std::vector<std::string>{"", "a", "b"}));
+}
+
+TEST(TermScreen, AltScreenRestoresMain) {
+  TermScreen t(10, 2);
+  t.write("shell$ ");
+  t.write("\x1b[?1049h\x1b[Hvim");
+  EXPECT_EQ(t.rowText(0), "vim");
+  t.write("\x1b[?1049l");
+  EXPECT_EQ(t.rowText(0), "shell$");
+  EXPECT_EQ(t.cursorCol(), 7);
+}
+
+TEST(TermScreen, SgrInverseAndReset) {
+  TermScreen t(4, 1);
+  t.write("\x1b[7ma\x1b[0mb\x1b[1;38;5;196mc");
+  EXPECT_EQ(t.cell(0, 0).attr, term::ATTR_INVERSE);
+  EXPECT_EQ(t.cell(1, 0).attr, term::ATTR_NONE);
+  EXPECT_EQ(t.cell(2, 0).attr, term::ATTR_BOLD);
+}
+
+TEST(TermScreen, OscTitleIsIgnored) {
+  TermScreen t(10, 1);
+  t.write("\x1b]0;user@host: ~\x07$ ");
+  t.write("\x1b]2;title\x1b\\x");
+  EXPECT_EQ(t.rowText(0), "$ x");
+}
+
+TEST(TermScreen, CursorReportAndDeviceAttributes) {
+  TermScreen t(10, 5);
+  std::string replies;
+  t.setReply([&](const std::string& s) { replies += s; });
+  t.write("\x1b[3;4H\x1b[6n\x1b[c");
+  EXPECT_EQ(replies, "\x1b[3;4R\x1b[?1;2c");
+}
+
+TEST(TermScreen, TabStops) {
+  TermScreen t(20, 1);
+  t.write("a\tb");
+  EXPECT_EQ(t.cursorCol(), 9);
+  EXPECT_EQ(t.cell(8, 0).ch, static_cast<uint32_t>('b'));
+}
+
+TEST(TermScreen, AppCursorMode) {
+  TermScreen t(10, 2);
+  EXPECT_FALSE(t.appCursorKeys());
+  t.write("\x1b[?1h");
+  EXPECT_TRUE(t.appCursorKeys());
+  t.write("\x1b[?1l");
+  EXPECT_FALSE(t.appCursorKeys());
+}
+
+TEST(TermScreen, DirtyRowsTrackChanges) {
+  TermScreen t(10, 4);
+  t.clearDirty();
+  EXPECT_FALSE(t.anyDirty());
+  t.write("x");
+  EXPECT_TRUE(t.isRowDirty(0));
+  EXPECT_FALSE(t.isRowDirty(2));
+  t.clearDirty();
+  t.write("\x1b[3;1H");  // cursor moved: old and new row redraw
+  EXPECT_TRUE(t.isRowDirty(0));
+  EXPECT_TRUE(t.isRowDirty(2));
+  EXPECT_FALSE(t.isRowDirty(1));
+}
+
+TEST(TermScreen, SplitEscapeSequenceAcrossWrites) {
+  TermScreen t(10, 3);
+  t.write("\x1b[");
+  t.write("2;");
+  t.write("5Hz");
+  EXPECT_EQ(t.cell(4, 1).ch, static_cast<uint32_t>('z'));
+}
+
+TEST(TermScreen, ResizeKeepsCursorLine) {
+  TermScreen t(10, 4);
+  t.write("1\r\n2\r\n3\r\n4");
+  t.resize(8, 2);
+  EXPECT_EQ(rows(t), (std::vector<std::string>{"3", "4"}));
+  EXPECT_EQ(t.cursorRow(), 1);
+}

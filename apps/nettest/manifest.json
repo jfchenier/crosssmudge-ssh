@@ -1,0 +1,10 @@
+{
+  "id": "nettest",
+  "name": "Net Test",
+  "version": "0.1.0",
+  "author": "jfchenier",
+  "description": "Fetch a URL over HTTPS and show the result. Test app for the http module.",
+  "entry": "main.lua",
+  "min_api": 4,
+  "permissions": ["network", "keyboard"]
+}
