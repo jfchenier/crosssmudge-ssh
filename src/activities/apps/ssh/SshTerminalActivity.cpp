@@ -666,6 +666,11 @@ void SshTerminalActivity::loopTerminal() {
   }
 #endif
 
+  if (fontFellBack_.exchange(false)) {
+    setNotice("Terminal font failed to load, using the built-in font");
+    dirty = true;
+  }
+
   const std::string status = backend_->status();
   if (status != lastStatus_) {
     lastStatus_ = status;
@@ -1163,20 +1168,33 @@ void SshTerminalActivity::renderPassword() {
 void SshTerminalActivity::renderTerminal() {
   // An SD font only has the glyphs it has read from the card, so the screen is
   // drawn twice: a scan pass that collects the codepoints, then the real one.
-  auto* fcm = renderer.isSdCardFont(fontId_) ? renderer.getFontCacheManager() : nullptr;
+  // The real pass must run while the prewarm scope is still open: closing it
+  // clears the glyph cache, and every glyph would then be read from the card
+  // one at a time, which fails under memory pressure and draws the whole
+  // screen as replacement diamonds.
+  bool drawn = false;
+  bool fallback = false;
+  auto* fcm = renderer.isSdCardFont(fontId_) && termFont_ ? renderer.getFontCacheManager() : nullptr;
   if (fcm) {
-    bool ready;
-    {
-      auto scope = fcm->createPrewarmScope();
+    auto scope = fcm->createPrewarmScope();
+    drawTerminalContents();
+    if (scope.endScanAndPrewarm()) {
+      const uint32_t failedBefore = termFont_->glyphLoadFailures();
       drawTerminalContents();
-      ready = scope.endScanAndPrewarm();
-    }
-    if (!ready) {
-      LOG_ERR("SSH", "Terminal font prewarm failed, using the built-in font");
-      unloadTerminalFont();  // keeps the grid; glyphs are centred in the cells
+      // Glyphs past the scan cap load on demand; if any of those failed, the
+      // font is not usable on this screen.
+      fallback = termFont_->glyphLoadFailures() != failedBefore;
+      drawn = !fallback;
+    } else {
+      fallback = true;
     }
   }
-  drawTerminalContents();
+  if (fallback) {
+    LOG_ERR("SSH", "Terminal font glyphs failed to load, using the built-in font");
+    unloadTerminalFont();  // keeps the grid; glyphs are centred in the cells
+    fontFellBack_ = true;  // loop() shows the notice; notice_ belongs to it
+  }
+  if (!drawn) drawTerminalContents();
 
   const bool full = fullRefreshNext_ || ++updatesSinceFull_ >= kFullRefreshEvery;
   if (full) {

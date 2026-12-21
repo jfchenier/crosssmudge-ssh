@@ -1844,6 +1844,9 @@ void setup() {
         }
         break;
       }
+      case NetworkBootTarget::DAILY_PAPER:
+        launched = activityManager.goToDailyPaper(true);
+        break;
       case NetworkBootTarget::MANAGE_FONTS: {
         auto fontsActivity = makeUniqueNoThrow<FontDownloadActivity>(renderer, mappedInputManager);
         if (fontsActivity) {
