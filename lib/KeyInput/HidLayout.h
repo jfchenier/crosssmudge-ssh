@@ -51,8 +51,8 @@ class HidLayout {
   bool parse(const char* text, size_t len, std::string* error = nullptr);
   bool parse(const std::string& text, std::string* error = nullptr) { return parse(text.data(), text.size(), error); }
 
-  // Built-in layouts: "us" and "fr-ca" (Canadian French). Returns false for
-  // other ids.
+  // Built-in layouts: only "us". Others are layout files on the SD card
+  // (docs/keyboard-layouts/). Returns false for other ids.
   bool loadBuiltin(const char* id);
   static const char* builtinText(const char* id);
   static const char* const* builtinIds();  // nullptr-terminated

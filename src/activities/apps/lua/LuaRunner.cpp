@@ -392,7 +392,7 @@ int LuaRunner::l_keyboardSources(lua_State* L) {
 }
 
 int LuaRunner::l_keyboardLayout(lua_State* L) {
-  // The BLE keyboard layout id ("us", "fr-ca", or a custom .layout file).
+  // The BLE keyboard layout id ("us" or the name of a .layout file).
   // Serial input arrives already composed by the host terminal.
   lua_pushstring(L, blekbd::layoutId().c_str());
   return 1;

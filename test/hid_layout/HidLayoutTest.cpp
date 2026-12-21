@@ -1,5 +1,8 @@
 #include <gtest/gtest.h>
 
+#include <filesystem>
+#include <fstream>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -25,8 +28,18 @@ struct Typer {
   HidLayout layout;
   HidKeyTranslator tr;
   explicit Typer(const char* id) {
-    EXPECT_TRUE(layout.loadBuiltin(id));
+    if (!layout.loadBuiltin(id)) {
+      std::string err;
+      EXPECT_TRUE(layout.parse(layoutFile(id), &err)) << id << ": " << err;
+    }
     tr.setLayout(&layout);
+  }
+  // Layouts that ship as SD card files, in docs/keyboard-layouts/.
+  static std::string layoutFile(const std::string& id) {
+    std::ifstream in(std::string(LAYOUT_DIR) + "/" + id + ".layout", std::ios::binary);
+    std::stringstream ss;
+    ss << in.rdbuf();
+    return ss.str();
   }
   // Characters typed by a sequence of presses, as a UTF-32 string.
   std::u32string type(std::initializer_list<std::pair<uint8_t, uint8_t>> keys) {
@@ -51,6 +64,24 @@ TEST(HidLayoutTest, BuiltinsParse) {
     ASSERT_TRUE(l.parse(HidLayout::builtinText(*id), &err)) << *id << ": " << err;
     EXPECT_FALSE(l.name().empty());
   }
+}
+
+TEST(HidLayoutTest, LayoutFilesParse) {
+  int count = 0;
+  for (const auto& entry : std::filesystem::directory_iterator(LAYOUT_DIR)) {
+    if (entry.path().extension() != ".layout") continue;
+    HidLayout l;
+    std::string err;
+    ASSERT_TRUE(l.parse(Typer::layoutFile(entry.path().stem().string()), &err)) << entry.path() << ": " << err;
+    EXPECT_FALSE(l.name().empty());
+    count++;
+  }
+  EXPECT_GT(count, 0);
+}
+
+TEST(HidLayoutTest, FrenchIsNotBuiltIn) {
+  HidLayout l;
+  EXPECT_FALSE(l.loadBuiltin("fr-ca"));
 }
 
 TEST(HidLayoutTest, UsBasics) {
