@@ -1,5 +1,7 @@
 #include "ActivityManager.h"
 
+#include <AppCapabilities.h>
+
 #if FREEINK_DEVICE_PICCO && CROSSINK_BATTERY_DIAG_LOG
 #include "util/BatteryDiagnosticLog.h"
 #endif
@@ -1153,6 +1155,11 @@ bool ActivityManager::goToOpdsServer(const uint32_t serverIndex, const bool netw
 }
 
 bool ActivityManager::goToDailyPaper(const bool networkBootReady) {
+#if !CROSSSMUDGE_APP_CAP_DAILY_PAPER
+  (void)networkBootReady;
+  LOG_ERR("ACT", "Today's Paper is not built into this image");
+  return false;
+#else
   if (!networkBootReady) {
     daily_paper::Config config;
     daily_paper::Date date;
@@ -1178,6 +1185,7 @@ bool ActivityManager::goToDailyPaper(const bool networkBootReady) {
   }
   replaceActivity(std::move(activity));
   return true;
+#endif
 }
 
 void ActivityManager::goToReader(std::string path, const bool suppressBackRelease, const bool allowFastInitialRefresh,
