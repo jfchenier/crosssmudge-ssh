@@ -280,6 +280,25 @@ void SshTerminalActivity::layoutTerminal(bool keepContents) {
   right += kEdgePad;
   bottom += kEdgePad;
   left += kEdgePad;
+  if (prefs_.buttonHints) {
+    // The hints sit along the panel's physical bottom edge (the front
+    // buttons), whichever way the screen is turned.
+    const int hints = UITheme::getInstance().getMetrics().buttonHintsHeight + 2;
+    switch (renderer.getOrientation()) {
+      case GfxRenderer::Orientation::Portrait:
+        bottom += hints;
+        break;
+      case GfxRenderer::Orientation::PortraitInverted:
+        top += hints;
+        break;
+      case GfxRenderer::Orientation::LandscapeClockwise:
+        left += hints;
+        break;
+      case GfxRenderer::Orientation::LandscapeCounterClockwise:
+        right += hints;
+        break;
+    }
+  }
   const int width = renderer.getScreenWidth() - left - right;
   const int cols = std::max(20, width / cellW_);
   originX_ = left + std::max(0, (width - cols * cellW_) / 2);
@@ -353,8 +372,10 @@ void SshTerminalActivity::loopList() {
   if (!open) return;
 
   const int n = static_cast<int>(profiles_.size());
-  if (selected_ == n + 1 || selected_ == n + 2) {
-    if (selected_ == n + 1) {
+  if (selected_ >= n + 1) {
+    if (selected_ == n + 3) {
+      prefs_.buttonHints = !prefs_.buttonHints;
+    } else if (selected_ == n + 1) {
       prefs_.orientation = static_cast<TerminalPrefs::Orientation>((static_cast<int>(prefs_.orientation) + 1) %
                                                                    TerminalPrefs::kOrientations);
     } else {
@@ -798,6 +819,10 @@ void SshTerminalActivity::loopTerminal() {
     }
     dirty = true;
   }
+  if (disconnectArmedMs_ && millis() - disconnectArmedMs_ >= kDisconnectArmMs) {
+    disconnectArmedMs_ = 0;  // the "again" window closed: redraw the button label
+    dirty = true;
+  }
 
   if (dirty) renderPending_ = true;
   if (renderPending_ && millis() - lastRenderMs_ >= kMinRenderIntervalMs) {
@@ -1012,8 +1037,10 @@ void SshTerminalActivity::renderList() {
       label = "Show device key";
     } else if (i == count + 1) {
       label = std::string("Screen: ") + TerminalPrefs::label(prefs_.orientation);
-    } else {
+    } else if (i == count + 2) {
       label = std::string("Text size: ") + TerminalPrefs::label(prefs_.textSize);
+    } else {
+      label = std::string("Button hints: ") + (prefs_.buttonHints ? "On" : "Off");
     }
     label = renderer.truncatedText(UI_12_FONT_ID, label.c_str(), w - 48);
     if (i == selected_) {
@@ -1214,19 +1241,36 @@ void SshTerminalActivity::drawTerminalContents() {
   }
 
   if (backend_ && backend_->state() == TermBackend::State::Closed) drawDisconnectedBanner();
+  if (prefs_.buttonHints) drawButtonLabels();
+}
+
+void SshTerminalActivity::drawButtonLabels() {
+  // Short labels: a hint is about ten characters wide. The long presses
+  // (Confirm: paste, Left: copy mode) are in the docs and the copy mode notice.
+  const bool closed = backend_ && backend_->state() == TermBackend::State::Closed;
+  MappedInputManager::Labels labels;
+  if (copyMode_) {
+    labels = mappedInput.mapLabels("Leave", anchorLine_ < 0 ? "Mark" : "Copy", "Left", "Right");
+  } else if (closed) {
+    labels = mappedInput.mapLabels("Leave", "Connect", "Refresh", "");
+  } else {
+    labels = mappedInput.mapLabels("Esc", "Enter", "Refresh", disconnectArmedMs_ ? "Quit?" : "Quit");
+  }
+  GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
 }
 
 void SshTerminalActivity::drawDisconnectedBanner() {
   // An inverse box over the bottom of the screen, so an ended session is
   // obvious even when the last output filled the screen.
-  const int w = renderer.getScreenWidth();
+  // Spans the grid only, so it stays clear of the button hints.
   const int h = renderer.getScreenHeight();
+  const int gridW = screen_ ? screen_->cols() * cellW_ : renderer.getScreenWidth() - 2 * originX_;
   const int lineH = cellH_ + 2;
   const int boxH = lineH * 2 + kStatusBarPad * 4;
   const int y = h - boxH - kStatusBarPad - bottomInset_;
-  renderer.fillRect(originX_, y, w - 2 * originX_, boxH, true);
+  renderer.fillRect(originX_, y, gridW, boxH, true);
   const int textX = originX_ + 12;
-  const int textW = w - 2 * textX;
+  const int textW = gridW - 24;
   std::string reason = lastStatus_.empty() ? "Disconnected" : lastStatus_;
   reason = renderer.truncatedText(fontId_, reason.c_str(), textW);
   renderer.drawText(fontId_, textX, y + kStatusBarPad * 2, reason.c_str(), false, EpdFontFamily::BOLD);

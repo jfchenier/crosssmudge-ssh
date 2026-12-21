@@ -77,6 +77,7 @@ class SshTerminalActivity : public Activity {
   void unloadTerminalFont();
   void drawTerminalContents();
   void drawDisconnectedBanner();
+  void drawButtonLabels();  // what the front buttons do right now
 
   // Copy mode and paste.
   void enterCopyMode();
@@ -99,8 +100,9 @@ class SshTerminalActivity : public Activity {
   std::vector<SshProfile> profiles_;
   std::string listError_;
   int selected_ = 0;
-  // Host list rows after the saved hosts: device key, screen, text size.
-  static constexpr int kExtraRows = 3;
+  // Host list rows after the saved hosts: device key, screen, text size,
+  // button hints.
+  static constexpr int kExtraRows = 4;
   TerminalPrefs prefs_;
   std::string publicKey_;
 

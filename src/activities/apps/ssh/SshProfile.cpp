@@ -52,6 +52,7 @@ TerminalPrefs loadTerminalPrefs() {
   if (deserializeJson(doc, json)) return prefs;
   prefs.orientation = static_cast<TerminalPrefs::Orientation>(indexOf(kOrientationKeys, doc["orientation"] | ""));
   prefs.textSize = static_cast<TerminalPrefs::TextSize>(indexOf(kTextSizeKeys, doc["textSize"] | ""));
+  prefs.buttonHints = doc["buttonHints"] | true;
   return prefs;
 }
 
@@ -59,6 +60,7 @@ void saveTerminalPrefs(const TerminalPrefs& prefs) {
   JsonDocument doc;
   doc["orientation"] = kOrientationKeys[static_cast<int>(prefs.orientation)];
   doc["textSize"] = kTextSizeKeys[static_cast<int>(prefs.textSize)];
+  doc["buttonHints"] = prefs.buttonHints;
   std::string out;
   serializeJson(doc, out);
   Storage.ensureDirectoryExists(kDir);

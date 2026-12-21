@@ -24,7 +24,7 @@ std::vector<SshProfile> loadProfiles(std::string* error);
 }  // namespace SshFiles
 
 // How the terminal is shown, from /.crosssmudge/ssh/terminal.json:
-//   {"orientation": "landscape", "textSize": "small"}
+//   {"orientation": "landscape", "textSize": "small", "buttonHints": true}
 // Changed from the host list or with keyboard shortcuts while connected.
 struct TerminalPrefs {
   enum class Orientation : uint8_t { Landscape, LandscapeFlipped, Portrait, PortraitFlipped };
@@ -34,6 +34,7 @@ struct TerminalPrefs {
 
   Orientation orientation = Orientation::Landscape;
   TextSize textSize = TextSize::Small;
+  bool buttonHints = true;  // labels for the front buttons along their edge
 
   static const char* label(Orientation o);
   static const char* label(TextSize s);
