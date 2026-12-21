@@ -79,6 +79,7 @@ The `manifest.json` file describes your application to CrossSmudge, the App Stor
 | `entry` | string | Entry point script filename (default: `"main.lua"`). |
 | `min_api` | integer | Optional: Minimum required CrossSmudge Lua API version (e.g. `2` for apps utilizing `prevent_sleep`, `set_orientation`, or `has_feature`). Firmware older than this version will prevent launching and show a clear update prompt rather than crashing. |
 | `prevent_sleep` | boolean | Optional: If `true`, disables the device's automatic inactivity sleep timer while this app is running (e.g. for desk clocks, timers, dashboards). Standard auto-sleep resumes immediately when the app exits. |
+| `permissions` | array | Optional: Device modules the app needs: `"keyboard"`, `"network"` (http, wifi, net) and `"clipboard"`. See [docs/lua-device-apis.md](../docs/lua-device-apis.md). |
 
 ---
 

@@ -1,0 +1,10 @@
+{
+  "id": "netcat",
+  "name": "Netcat",
+  "version": "0.1.0",
+  "author": "jfchenier",
+  "description": "Open a TCP connection, type lines to send and read what comes back. Test app for the net module.",
+  "entry": "main.lua",
+  "min_api": 6,
+  "permissions": ["network", "keyboard"]
+}
