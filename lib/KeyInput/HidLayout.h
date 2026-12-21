@@ -76,6 +76,12 @@ class HidKeyTranslator {
     pendingDead_ = 0;
   }
 
+  // Caps Lock (HID usage 0x39) toggles this. While it is on, keys whose plain
+  // and Shift characters are a lower/upper case pair (a/A, é/É) type the other
+  // case; digits and symbols are not affected.
+  bool capsLock() const { return capsLock_; }
+  void setCapsLock(bool on) { capsLock_ = on; }
+
   // Translate one key press. Writes up to two events (a dead key followed by
   // a character it can't combine with gives both) and returns how many.
   int translate(uint8_t usage, uint8_t hidMods, KeyEvent out[2]);
@@ -84,9 +90,15 @@ class HidKeyTranslator {
   // precomposed character.
   static uint32_t compose(uint32_t accent, uint32_t base);
 
+  // Whether upper is the capital of lower (ASCII, Latin-1, Greek, Cyrillic).
+  static bool isCasePair(uint32_t lower, uint32_t upper);
+
+  static constexpr uint8_t kCapsLockUsage = 0x39;
+
  private:
   const HidLayout* layout_ = nullptr;
   uint32_t pendingDead_ = 0;
+  bool capsLock_ = false;
 };
 
 }  // namespace keyinput

@@ -188,3 +188,24 @@ TEST(HidLayoutTest, RejectsBadText) {
   EXPECT_FALSE(l.parse("04 ab\n", &err));
   EXPECT_FALSE(l.parse("04 dead:x\n", &err));
 }
+
+TEST(HidLayoutTest, CapsLockAffectsLettersOnly) {
+  Typer t("fr-ca");
+  constexpr uint8_t CAPS = 0x39, N1 = 0x1E;
+  EXPECT_EQ(t.type({{CAPS, 0}, {A, 0}, {A, kShift}, {SLASH, 0}, {N1, 0}, {N2, kShift}}), U"AaÉ1\"");
+  EXPECT_TRUE(t.tr.capsLock());
+  // Dead accents still compose with the flipped case.
+  EXPECT_EQ(t.type({{LBRACKET, 0}, {E, 0}}), U"Ê");
+  EXPECT_EQ(t.type({{CAPS, 0}, {A, 0}}), U"a");
+  EXPECT_FALSE(t.tr.capsLock());
+}
+
+TEST(HidLayoutTest, CapsLockKeepsCtrlUnshifted) {
+  Typer t("us");
+  constexpr uint8_t CAPS = 0x39;
+  KeyEvent ev[2];
+  t.tr.translate(CAPS, 0, ev);
+  ASSERT_EQ(t.tr.translate(C, kCtrl, ev), 1);
+  EXPECT_EQ(ev[0].codepoint, static_cast<uint32_t>('c'));
+  EXPECT_EQ(ev[0].modifiers & keyinput::MOD_SHIFT, 0);
+}

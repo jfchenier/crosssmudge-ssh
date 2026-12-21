@@ -326,8 +326,21 @@ uint32_t HidKeyTranslator::compose(uint32_t accent, uint32_t base) {
   return it == end ? 0 : it->result;
 }
 
+bool HidKeyTranslator::isCasePair(uint32_t lower, uint32_t upper) {
+  if (lower >= 'a' && lower <= 'z') return upper == lower - 0x20;
+  if (lower >= 0xE0 && lower <= 0xFE && lower != 0xF7) return upper == lower - 0x20;  // Latin-1
+  if (lower >= 0x3B1 && lower <= 0x3C9 && lower != 0x3C2) return upper == lower - 0x20;  // Greek
+  if (lower >= 0x430 && lower <= 0x44F) return upper == lower - 0x20;                    // Cyrillic
+  if (lower >= 0x450 && lower <= 0x45F) return upper == lower - 0x50;                    // Cyrillic Ѐ-Џ
+  return false;
+}
+
 int HidKeyTranslator::translate(uint8_t usage, uint8_t hidMods, KeyEvent out[2]) {
-  const bool shift = (hidMods & (HID_MOD_LSHIFT | HID_MOD_RSHIFT)) != 0;
+  if (usage == kCapsLockUsage) {
+    capsLock_ = !capsLock_;
+    return 0;
+  }
+  const bool shiftKey = (hidMods & (HID_MOD_LSHIFT | HID_MOD_RSHIFT)) != 0;
   const bool ctrl = (hidMods & (HID_MOD_LCTRL | HID_MOD_RCTRL)) != 0;
   const bool altGrLayout = layout_ && layout_->hasAltGr();
   const bool altGr = altGrLayout && (hidMods & HID_MOD_RALT) != 0;
@@ -342,7 +355,7 @@ int HidKeyTranslator::translate(uint8_t usage, uint8_t hidMods, KeyEvent out[2])
     pendingDead_ = 0;  // a non-character key cancels a pending accent
     out[0] = KeyEvent{};
     out[0].key = special;
-    out[0].modifiers = static_cast<uint8_t>(mods | (shift ? MOD_SHIFT : 0));
+    out[0].modifiers = static_cast<uint8_t>(mods | (shiftKey ? MOD_SHIFT : 0));
     return 1;
   }
 
@@ -357,6 +370,14 @@ int HidKeyTranslator::translate(uint8_t usage, uint8_t hidMods, KeyEvent out[2])
 
   if (!layout_ || usage >= HidLayout::kUsages) return 0;
 
+  // Caps Lock flips Shift on letter keys only.
+  bool shift = shiftKey;
+  if (capsLock_ && !altGr) {
+    const uint32_t plain = layout_->entry(usage, 0);
+    const uint32_t shifted = layout_->entry(usage, 1);
+    if (!(plain & HidLayout::kDeadFlag) && isCasePair(plain, shifted)) shift = !shift;
+  }
+
   if (ctrl && !altGr) {
     // Ctrl combinations use the letter printed on the key, falling back to
     // the US character for keys that are not plain ASCII on this layout.
@@ -368,7 +389,7 @@ int HidKeyTranslator::translate(uint8_t usage, uint8_t hidMods, KeyEvent out[2])
     out[0] = KeyEvent{};
     out[0].key = Key::Char;
     out[0].codepoint = c;
-    out[0].modifiers = static_cast<uint8_t>(mods | (shift ? MOD_SHIFT : 0));
+    out[0].modifiers = static_cast<uint8_t>(mods | (shiftKey ? MOD_SHIFT : 0));
     return 1;
   }
 
