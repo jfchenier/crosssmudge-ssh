@@ -23,6 +23,7 @@
 #include "fontIds.h"
 #include "input/BleKeyboardService.h"
 #include "network/AppHttpClient.h"
+#include "network/AppTcp.h"
 #include "network/WifiUtils.h"
 #include "util/Clipboard.h"
 
@@ -193,6 +194,8 @@ bool LuaRunner::init() {
 
 void LuaRunner::shutdown() {
   keyHandlerRef_ = LUA_NOREF;
+  for (const auto& entry : netSockets_) AppTcp::close(entry.first);
+  netSockets_.clear();
   if (!httpCallbackRefs_.empty()) {
     AppHttp::abandon();
     httpCallbackRefs_.clear();
@@ -397,6 +400,31 @@ int LuaRunner::l_keyboardLayout(lua_State* L) {
   return 1;
 }
 
+// --- net: plain TCP sockets (AppTcp) ----------------------------------------
+
+namespace {
+
+constexpr const char* kNetSocketMeta = "crosssmudge.net.socket";
+
+struct LuaSocket {
+  int handle;  // AppTcp handle, -1 once closed
+};
+
+const char* netStateName(AppTcp::State st) {
+  switch (st) {
+    case AppTcp::State::Connecting:
+      return "connecting";
+    case AppTcp::State::Open:
+      return "open";
+    case AppTcp::State::Error:
+      return "error";
+    default:
+      return "closed";
+  }
+}
+
+}  // namespace
+
 // http.* and wifi.* are only registered for apps that declare the "network"
 // permission. Requests run on AppHttp's worker; results come back through
 // onHttpResult() on the UI loop.
@@ -416,6 +444,195 @@ void LuaRunner::registerNetworkApi() {
   lua_pushcfunction(L, l_wifiConnect);
   lua_setfield(L, -2, "connect");
   lua_setglobal(L, "wifi");
+
+  // net.connect returns a socket userdata; its methods live in this metatable.
+  luaL_newmetatable(L, kNetSocketMeta);
+  lua_newtable(L);
+  lua_pushcfunction(L, l_sockSend);
+  lua_setfield(L, -2, "send");
+  lua_pushcfunction(L, l_sockReceive);
+  lua_setfield(L, -2, "receive");
+  lua_pushcfunction(L, l_sockAvailable);
+  lua_setfield(L, -2, "available");
+  lua_pushcfunction(L, l_sockStatus);
+  lua_setfield(L, -2, "status");
+  lua_pushcfunction(L, l_sockClose);
+  lua_setfield(L, -2, "close");
+  lua_setfield(L, -2, "__index");
+  lua_pushcfunction(L, l_sockClose);
+  lua_setfield(L, -2, "__gc");
+  lua_pop(L, 1);
+
+  lua_newtable(L);
+  lua_pushcfunction(L, l_netConnect);
+  lua_setfield(L, -2, "connect");
+  lua_pushinteger(L, AppTcp::kMaxSockets);
+  lua_setfield(L, -2, "max_sockets");
+  lua_setglobal(L, "net");
+}
+
+// net.connect(host, port, [opts]) -> socket | nil, error
+// opts: { timeout_ms = ms }. The socket starts "connecting"; on_net(sock,
+// "open") follows, or "error" with the reason.
+int LuaRunner::l_netConnect(lua_State* L) {
+  LuaRunner* self = s_activeRunner;
+  if (!self) return 0;
+  const char* host = luaL_checkstring(L, 1);
+  const lua_Integer port = luaL_checkinteger(L, 2);
+  uint32_t timeoutMs = AppTcp::kDefaultConnectTimeoutMs;
+  if (lua_istable(L, 3)) {
+    lua_getfield(L, 3, "timeout_ms");
+    if (lua_isinteger(L, -1)) timeoutMs = static_cast<uint32_t>(std::max<lua_Integer>(0, lua_tointeger(L, -1)));
+    lua_pop(L, 1);
+  }
+  if (port <= 0 || port > 65535) {
+    lua_pushnil(L);
+    lua_pushstring(L, "bad port");
+    return 2;
+  }
+  std::string error;
+  const int handle = AppTcp::open(host, static_cast<uint16_t>(port), timeoutMs, &error);
+  if (handle < 0) {
+    lua_pushnil(L);
+    lua_pushstring(L, error.c_str());
+    return 2;
+  }
+  auto* ud = static_cast<LuaSocket*>(lua_newuserdatauv(L, sizeof(LuaSocket), 0));
+  ud->handle = handle;
+  luaL_setmetatable(L, kNetSocketMeta);
+  NetSocket entry;
+  lua_pushvalue(L, -1);
+  entry.ref = luaL_ref(L, LUA_REGISTRYINDEX);
+  entry.lastState = static_cast<uint8_t>(AppTcp::State::Connecting);
+  self->netSockets_[handle] = entry;
+  return 1;
+}
+
+// sock:send(data) -> true | nil, error. Data is queued and sent in the
+// background; at most 16 KB can wait to be sent.
+int LuaRunner::l_sockSend(lua_State* L) {
+  auto* ud = static_cast<LuaSocket*>(luaL_checkudata(L, 1, kNetSocketMeta));
+  size_t len = 0;
+  const char* data = luaL_checklstring(L, 2, &len);
+  std::string error = "closed";
+  if (ud->handle >= 0 && AppTcp::send(ud->handle, data, len, &error)) {
+    lua_pushboolean(L, 1);
+    return 1;
+  }
+  lua_pushnil(L);
+  lua_pushstring(L, error.c_str());
+  return 2;
+}
+
+// sock:receive([max_bytes]) -> string (may be empty) | nil, error once the
+// socket is closed and nothing is left to read.
+int LuaRunner::l_sockReceive(lua_State* L) {
+  auto* ud = static_cast<LuaSocket*>(luaL_checkudata(L, 1, kNetSocketMeta));
+  const lua_Integer maxBytes = luaL_optinteger(L, 2, static_cast<lua_Integer>(AppTcp::kMaxBuffered));
+  std::string data;
+  if (ud->handle >= 0) AppTcp::receive(ud->handle, data, static_cast<size_t>(std::max<lua_Integer>(0, maxBytes)));
+  if (data.empty() && (ud->handle < 0 || AppTcp::state(ud->handle) != AppTcp::State::Open)) {
+    const auto st = ud->handle < 0 ? AppTcp::State::Closed : AppTcp::state(ud->handle);
+    if (st != AppTcp::State::Connecting) {
+      lua_pushnil(L);
+      const std::string err = ud->handle < 0 ? "closed" : AppTcp::errorText(ud->handle);
+      lua_pushstring(L, err.empty() ? "closed" : err.c_str());
+      return 2;
+    }
+  }
+  if (LuaRunner* self = s_activeRunner) {
+    auto it = self->netSockets_.find(ud->handle);
+    if (it != self->netSockets_.end()) it->second.lastAvailable = AppTcp::available(ud->handle);
+  }
+  lua_pushlstring(L, data.data(), data.size());
+  return 1;
+}
+
+int LuaRunner::l_sockAvailable(lua_State* L) {
+  auto* ud = static_cast<LuaSocket*>(luaL_checkudata(L, 1, kNetSocketMeta));
+  lua_pushinteger(L, ud->handle >= 0 ? static_cast<lua_Integer>(AppTcp::available(ud->handle)) : 0);
+  return 1;
+}
+
+// sock:status() -> "connecting" | "open" | "closed" | "error", reason
+int LuaRunner::l_sockStatus(lua_State* L) {
+  auto* ud = static_cast<LuaSocket*>(luaL_checkudata(L, 1, kNetSocketMeta));
+  if (ud->handle < 0) {
+    lua_pushstring(L, "closed");
+    return 1;
+  }
+  lua_pushstring(L, netStateName(AppTcp::state(ud->handle)));
+  const std::string err = AppTcp::errorText(ud->handle);
+  if (err.empty()) return 1;
+  lua_pushstring(L, err.c_str());
+  return 2;
+}
+
+int LuaRunner::l_sockClose(lua_State* L) {
+  auto* ud = static_cast<LuaSocket*>(luaL_checkudata(L, 1, kNetSocketMeta));
+  if (ud->handle < 0) return 0;
+  AppTcp::close(ud->handle);
+  if (LuaRunner* self = s_activeRunner) {
+    auto it = self->netSockets_.find(ud->handle);
+    if (it != self->netSockets_.end()) {
+      luaL_unref(L, LUA_REGISTRYINDEX, it->second.ref);
+      self->netSockets_.erase(it);
+    }
+  }
+  ud->handle = -1;
+  return 0;
+}
+
+bool LuaRunner::onNetPoll() {
+  if (netSockets_.empty()) return false;
+  AppTcp::poll();
+  if (!L || hasError_) return false;
+  s_activeRunner = this;
+  bool ran = false;
+  // Collect events first: a callback may close sockets and change the map.
+  struct Event {
+    int ref;
+    const char* name;
+    std::string info;
+  };
+  std::vector<Event> events;
+  for (auto& entry : netSockets_) {
+    NetSocket& ns = entry.second;
+    const auto st = AppTcp::state(entry.first);
+    if (st == AppTcp::State::Open && ns.lastState != static_cast<uint8_t>(AppTcp::State::Open)) {
+      events.push_back({ns.ref, "open", ""});
+    }
+    ns.lastState = static_cast<uint8_t>(st);
+    const size_t avail = AppTcp::available(entry.first);
+    if (avail > ns.lastAvailable) events.push_back({ns.ref, "data", std::to_string(avail)});
+    ns.lastAvailable = avail;
+    // The end is reported once, after everything received has been taken.
+    if ((st == AppTcp::State::Closed || st == AppTcp::State::Error) && avail == 0 && !ns.endReported) {
+      events.push_back({ns.ref, st == AppTcp::State::Error ? "error" : "closed", AppTcp::errorText(entry.first)});
+      ns.endReported = true;
+    }
+  }
+  for (const Event& ev : events) {
+    lua_getglobal(L, "on_net");
+    if (!lua_isfunction(L, -1)) {
+      lua_pop(L, 1);
+      break;
+    }
+    lua_rawgeti(L, LUA_REGISTRYINDEX, ev.ref);
+    lua_pushstring(L, ev.name);
+    if (ev.info.empty()) {
+      lua_pushnil(L);
+    } else {
+      lua_pushstring(L, ev.info.c_str());
+    }
+    ran = true;
+    if (lua_pcall(L, 3, 0, 0) != LUA_OK) {
+      setError(lua_tostring(L, -1));
+      lua_pop(L, 1);
+      break;
+    }
+  }
+  return ran;
 }
 
 // http.get(url, [opts], callback) / http.post(url, body, [opts], callback)
@@ -2288,8 +2505,11 @@ int LuaRunner::l_hasFeature(lua_State* L) {
       strcmp(feat, "set_orientation") == 0 || strcmp(feat, "full_refresh") == 0 || strcmp(feat, "invert") == 0 ||
       strcmp(feat, "touch") == 0 || strcmp(feat, "version") == 0 || strcmp(feat, "button_hints_landscape") == 0) {
     supported = true;
-  } else if (strcmp(feat, "keyboard") == 0 || strcmp(feat, "network") == 0 || strcmp(feat, "clipboard") == 0) {
-    supported = s_activeRunner && s_activeRunner->hasPermission(feat);
+  } else if (strcmp(feat, "keyboard") == 0 || strcmp(feat, "network") == 0 || strcmp(feat, "clipboard") == 0 ||
+             strcmp(feat, "net") == 0) {
+    // net is part of the "network" permission.
+    const char* perm = strcmp(feat, "net") == 0 ? "network" : feat;
+    supported = s_activeRunner && s_activeRunner->hasPermission(perm);
   }
   lua_pushboolean(L, supported);
   return 1;
