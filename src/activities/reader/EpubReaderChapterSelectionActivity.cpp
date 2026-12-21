@@ -182,11 +182,17 @@ void EpubReaderChapterSelectionActivity::buildChapterScreen(UiApp::ScreenType& s
     const int sideSpace = 2 * (metrics.listInset + metrics.listSidePadding) + metrics.listScrollWidth;
     scanToc(screen.target(), props.labelText, screen.body().width - sideSpace);
   }
-  // Two-line rows use the subtitle row height so every row stays the same
+  // Wrapped rows start from the subtitle row height (which fits two lines)
+  // and add one line height per extra line, so every row stays the same
   // height and the page-size estimate below stays exact.
-  props.labelText.maxLines = twoLineRows ? 2 : 1;
-  const auto rows = configureUiList(props, screen.theme(), screen.body(),
-                                    twoLineRows ? UiListRowType::WithSubtitle : UiListRowType::SingleLine);
+  props.labelText.maxLines = rowLines;
+  const auto rowType = rowLines > 1 ? UiListRowType::WithSubtitle : UiListRowType::SingleLine;
+  if (rowLines > 2) {
+    const int twoLineHeight = std::max<int>(uiListRowHeight(screen.theme(), rowType), screen.theme().rowHeight);
+    props.rowHeight =
+        static_cast<int16_t>(twoLineHeight + (rowLines - 2) * screen.target().lineHeight(props.labelText.font));
+  }
+  const auto rows = configureUiList(props, screen.theme(), screen.body(), rowType);
   visibleRows = rows > 0 ? rows : 1;
   topIndex = initialViewportPending ? followListSelection(selectorIndex, 0, visibleRows, totalItems)
                                     : scrollListBy(topIndex, 0, visibleRows, totalItems);
@@ -198,9 +204,9 @@ void EpubReaderChapterSelectionActivity::buildChapterScreen(UiApp::ScreenType& s
     const auto item = epub->getTocItem(topIndex + static_cast<int>(i));
     const size_t indent = item.level > 0 ? static_cast<size_t>(item.level - 1) * INDENT_SPACES_PER_LEVEL : 0;
     labelWindow[i].clear();
-    // Wrapped labels drop leading spaces, so indent two-line rows with
+    // Wrapped labels drop leading spaces, so indent wrapped rows with
     // no-break spaces to keep articles visibly nested under their section.
-    for (size_t s = 0; s < indent; ++s) labelWindow[i] += twoLineRows ? "\u00A0" : " ";
+    for (size_t s = 0; s < indent; ++s) labelWindow[i] += rowLines > 1 ? "\u00A0" : " ";
     labelWindow[i] += item.title;
     itemWindow[i] = fui::ListItem{};
     itemWindow[i].label = labelWindow[i].c_str();
@@ -223,7 +229,7 @@ void EpubReaderChapterSelectionActivity::buildChapterScreen(UiApp::ScreenType& s
 void EpubReaderChapterSelectionActivity::scanToc(const fui::DrawTarget& target, const fui::TextStyle& labelStyle,
                                                  const int labelWidth) {
   tocScanned = true;
-  twoLineRows = false;
+  rowLines = 1;
   hasSections = false;
   const int count = std::min(getTotalItems(), TOC_SCAN_LIMIT);
   int minLevel = 0;
@@ -233,17 +239,32 @@ void EpubReaderChapterSelectionActivity::scanToc(const fui::DrawTarget& target, 
     const int level = item.level > 0 ? item.level : 1;
     if (minLevel == 0 || level < minLevel) minLevel = level;
     if (level > maxLevel) maxLevel = level;
-    if (!twoLineRows) {
+    if (rowLines < MAX_TITLE_LINES) {
       // Indent spaces are part of the label, so measure them too.
-      std::string label(static_cast<size_t>(level - 1) * INDENT_SPACES_PER_LEVEL, ' ');
+      const size_t indent = static_cast<size_t>(level - 1) * INDENT_SPACES_PER_LEVEL;
+      std::string label(indent, ' ');
       label += item.title;
-      twoLineRows = target.measureText(labelStyle.font, label.c_str(), labelStyle).width > labelWidth;
+      if (target.measureText(labelStyle.font, label.c_str(), labelStyle).width > labelWidth) {
+        // Count the lines it wraps to, capped at MAX_TITLE_LINES. Wrapped rows
+        // indent with no-break spaces (see buildChapterScreen), so measure
+        // that form: wrapping would drop plain leading spaces.
+        label.clear();
+        for (size_t s = 0; s < indent; ++s) label += "\u00A0";
+        label += item.title;
+        fui::TextStyle wrapped = labelStyle;
+        wrapped.maxLines = MAX_TITLE_LINES;
+        const int lineHeight = target.lineHeight(labelStyle.font);
+        const int lines =
+            lineHeight > 0 ? fui::measureWrappedText(target, label.c_str(), wrapped, labelWidth).height / lineHeight
+                           : MAX_TITLE_LINES;
+        rowLines = static_cast<uint8_t>(std::clamp(lines, 2, static_cast<int>(MAX_TITLE_LINES)));
+      }
     }
   }
   hasSections = maxLevel > minLevel;
   sectionLevel = minLevel > 0 ? minLevel : 1;
-  LOG_DBG("CHAP", "TOC scan: %d entries, twoLine=%d sections=%d level=%d", count, twoLineRows ? 1 : 0,
-          hasSections ? 1 : 0, sectionLevel);
+  LOG_DBG("CHAP", "TOC scan: %d entries, lines=%d sections=%d level=%d", count, rowLines, hasSections ? 1 : 0,
+          sectionLevel);
 }
 
 int EpubReaderChapterSelectionActivity::tocLevelAt(void* ctx, const int index) {

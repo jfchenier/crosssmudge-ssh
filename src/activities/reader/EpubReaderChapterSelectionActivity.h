@@ -29,10 +29,12 @@ class EpubReaderChapterSelectionActivity final : public Activity {
   int topIndex = 0;
   bool initialViewportPending = true;
   // Decided on the first build from a sample of the TOC (see scanToc()):
-  // wrap titles onto two lines when any would be cut off, and make holding
-  // Up/Down jump between sections when the TOC is nested.
+  // give every row as many lines (up to MAX_TITLE_LINES) as the longest
+  // sampled title needs, and make holding Up/Down jump between sections when
+  // the TOC is nested.
+  static constexpr uint8_t MAX_TITLE_LINES = 3;
   bool tocScanned = false;
-  bool twoLineRows = false;
+  uint8_t rowLines = 1;
   bool hasSections = false;
   int sectionLevel = 1;
   std::array<std::string, CHAPTER_WINDOW_SIZE> labelWindow{};

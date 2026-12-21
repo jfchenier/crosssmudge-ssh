@@ -250,7 +250,7 @@ different interval for each book. Open the Reader Menu's **More** tab and select
 
 ## Chapter List
 
-The chapter list wraps long titles onto two lines when any of the book's first 128 entries would be cut off at one line. Shorter titles keep the compact one-line list.
+The chapter list wraps long titles onto up to three lines when any of the book's first 128 entries would be cut off at one line. All rows get the same height, set by the longest of those titles: two lines, or three if any title needs three. A title longer than three lines ends with "...". Books with short titles keep the compact one-line list.
 
 When the table of contents is nested, for example a newspaper whose articles sit under sections, holding Up or Down jumps to the next or previous section. Holding Up inside a section goes to that section's own entry first. In a flat table of contents, holding still moves a page at a time.
 
