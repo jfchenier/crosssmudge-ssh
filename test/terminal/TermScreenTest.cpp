@@ -131,6 +131,78 @@ TEST(TermScreen, SgrInverseAndReset) {
   EXPECT_EQ(t.cell(2, 0).attr, term::ATTR_BOLD);
 }
 
+TEST(TermScreen, BackgroundColours) {
+  TermScreen t(8, 1);
+  // Dark basic, bright, 256-colour and truecolour backgrounds fill the cell;
+  // white and light grey do not; 49 and 0 end it.
+  t.write("\x1b[44ma\x1b[49mb\x1b[104mc\x1b[48;5;24md\x1b[48;2;10;20;30me\x1b[47mf\x1b[48;5;254mg\x1b[0mh");
+  EXPECT_EQ(t.cell(0, 0).attr, term::ATTR_BG);
+  EXPECT_EQ(t.cell(1, 0).attr, term::ATTR_NONE);
+  EXPECT_EQ(t.cell(2, 0).attr, term::ATTR_BG);
+  EXPECT_EQ(t.cell(3, 0).attr, term::ATTR_BG);
+  EXPECT_EQ(t.cell(4, 0).attr, term::ATTR_BG);
+  EXPECT_EQ(t.cell(5, 0).attr, term::ATTR_NONE);
+  EXPECT_EQ(t.cell(6, 0).attr, term::ATTR_NONE);
+  EXPECT_EQ(t.cell(7, 0).attr, term::ATTR_NONE);
+}
+
+TEST(TermScreen, ForegroundLightness) {
+  TermScreen t(5, 1);
+  t.write("\x1b[37ma\x1b[31mb\x1b[97mc\x1b[38;2;250;250;250md\x1b[39me");
+  EXPECT_EQ(t.cell(0, 0).attr, term::ATTR_FG_LIGHT);
+  EXPECT_EQ(t.cell(1, 0).attr, term::ATTR_NONE);
+  EXPECT_EQ(t.cell(2, 0).attr, term::ATTR_FG_LIGHT);
+  EXPECT_EQ(t.cell(3, 0).attr, term::ATTR_FG_LIGHT);
+  EXPECT_EQ(t.cell(4, 0).attr, term::ATTR_NONE);
+}
+
+TEST(TermScreen, EraseKeepsBackground) {
+  TermScreen t(4, 1);
+  t.write("\x1b[44m\x1b[K");
+  EXPECT_EQ(t.cell(3, 0).attr, term::ATTR_BG);
+}
+
+TEST(TermScreen, CellLookText) {
+  term::Cell plain{'a', term::ATTR_NONE};
+  auto l = term::lookOf(plain, false);
+  EXPECT_FALSE(l.filled);
+  EXPECT_TRUE(l.glyphBlack);
+  l = term::lookOf(plain, true);  // cursor
+  EXPECT_TRUE(l.filled);
+  EXPECT_FALSE(l.glyphBlack);
+  // Coloured background: filled, text white whatever its colour.
+  l = term::lookOf(term::Cell{'a', term::ATTR_BG}, false);
+  EXPECT_TRUE(l.filled);
+  EXPECT_FALSE(l.glyphBlack);
+  l = term::lookOf(term::Cell{'a', term::ATTR_INVERSE}, false);
+  EXPECT_TRUE(l.filled);
+  EXPECT_FALSE(l.glyphBlack);
+}
+
+TEST(TermScreen, CellLookPowerline) {
+  constexpr uint32_t kRoundRight = 0xE0B4;  // solid right half circle
+  // Dark segment ending on the page: black cap, as on a colour terminal.
+  auto l = term::lookOf(term::Cell{kRoundRight, term::ATTR_NONE}, false);
+  EXPECT_FALSE(l.filled);
+  EXPECT_TRUE(l.glyphBlack);
+  EXPECT_EQ(l.ch, kRoundRight);
+  // Light segment (white) ending on the page: thin outline instead of a blob.
+  l = term::lookOf(term::Cell{kRoundRight, term::ATTR_FG_LIGHT}, false);
+  EXPECT_FALSE(l.filled);
+  EXPECT_TRUE(l.glyphBlack);
+  EXPECT_EQ(l.ch, kRoundRight + 1);
+  // Light segment into a dark one: white cap on black.
+  l = term::lookOf(term::Cell{kRoundRight, static_cast<uint8_t>(term::ATTR_FG_LIGHT | term::ATTR_BG)}, false);
+  EXPECT_TRUE(l.filled);
+  EXPECT_FALSE(l.glyphBlack);
+  EXPECT_EQ(l.ch, kRoundRight);
+  // Two dark segments: thin white divider on black.
+  l = term::lookOf(term::Cell{kRoundRight, term::ATTR_BG}, false);
+  EXPECT_TRUE(l.filled);
+  EXPECT_FALSE(l.glyphBlack);
+  EXPECT_EQ(l.ch, kRoundRight + 1);
+}
+
 TEST(TermScreen, OscTitleIsIgnored) {
   TermScreen t(10, 1);
   t.write("\x1b]0;user@host: ~\x07$ ");

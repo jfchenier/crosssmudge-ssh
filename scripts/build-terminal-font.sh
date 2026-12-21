@@ -7,19 +7,25 @@
 # needs: Latin, box drawing, blocks, braille (btop and friends), Powerline and
 # the Nerd Font icon ranges.
 #
-# Usage: scripts/build-terminal-font.sh [OUT_DIR] [FAMILY] [SIZE]
-#   OUT_DIR  where to write terminal.cpfont (default: build/terminal-font)
+# Usage: scripts/build-terminal-font.sh [OUT_DIR] [FAMILY] [SMALL] [MEDIUM] [LARGE]
+#   OUT_DIR  where to write the fonts (default: build/terminal-font)
 #   FAMILY   Nerd Fonts release archive name (default: JetBrainsMono)
-#   SIZE     point size at 150 dpi; 8 gives 10 px cells = 80 columns (default: 8)
+#   SMALL, MEDIUM, LARGE
+#            point sizes at 150 dpi for the terminal's three text sizes
+#            (default: 8, 10, 12; 8 gives 10 px cells = 80 columns in landscape)
 #
-# Copy OUT_DIR/terminal.cpfont to /.crosssmudge/fonts/terminal.cpfont on the SD
-# card. Needs python3 with lib/EpdFont/scripts/requirements.txt installed.
+# Writes terminal.cpfont (Small), terminal-medium.cpfont and
+# terminal-large.cpfont. Copy them to /.crosssmudge/fonts/ on the SD card; only
+# terminal.cpfont is needed, a missing size falls back to it. Needs python3
+# with lib/EpdFont/scripts/requirements.txt installed.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT_DIR="${1:-$ROOT/build/terminal-font}"
 FAMILY="${2:-JetBrainsMono}"
-SIZE="${3:-8}"
+SMALL="${3:-8}"
+MEDIUM="${4:-10}"
+LARGE="${5:-12}"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
@@ -47,13 +53,16 @@ INTERVALS+=",(0x2B00-0x2BFF)"    # misc symbols and arrows
 INTERVALS+=",(0xE000-0xF8FF)"    # private use: Powerline, Devicons, Font Awesome, Codicons, ...
 INTERVALS+=",(0xF0000-0xF1AFF)"  # Material Design icons
 
-ARGS=(--regular "$REGULAR" --name terminal --sizes "$SIZE" --intervals "$INTERVALS" --output-dir "$WORK/out")
+ARGS=(--regular "$REGULAR" --name terminal --sizes "$SMALL,$MEDIUM,$LARGE" --intervals "$INTERVALS"
+  --output-dir "$WORK/out")
 [[ -n "$BOLD" ]] && ARGS+=(--bold "$BOLD")
 python3 "$ROOT/lib/EpdFont/scripts/fontconvert_sdcard.py" "${ARGS[@]}"
 
 mkdir -p "$OUT_DIR"
-cp "$WORK/out/terminal_${SIZE}.cpfont" "$OUT_DIR/terminal.cpfont"
+cp "$WORK/out/terminal_${SMALL}.cpfont" "$OUT_DIR/terminal.cpfont"
+cp "$WORK/out/terminal_${MEDIUM}.cpfont" "$OUT_DIR/terminal-medium.cpfont"
+cp "$WORK/out/terminal_${LARGE}.cpfont" "$OUT_DIR/terminal-large.cpfont"
 for lic in OFL.txt LICENSE LICENSE.txt; do
   [[ -f "$WORK/x/$lic" ]] && cp "$WORK/x/$lic" "$OUT_DIR/terminal-font-$lic"
 done
-echo "Wrote $OUT_DIR/terminal.cpfont ($(basename "$REGULAR"))"
+echo "Wrote terminal.cpfont, terminal-medium.cpfont and terminal-large.cpfont to $OUT_DIR ($(basename "$REGULAR"))"

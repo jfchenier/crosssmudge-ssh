@@ -17,8 +17,9 @@
 class SdCardFont;
 
 // SSH Terminal: pick a saved host, log in with the device key (or a typed
-// password), and use the shell on the e-ink screen in landscape. Keys come
-// from the keyboard router (USB serial today, a BLE keyboard later).
+// password), and use the shell on the e-ink screen. Keys come from the
+// keyboard router (USB serial or a BLE keyboard). The host list also sets the
+// screen orientation and text size (/.crosssmudge/ssh/terminal.json).
 //
 // Device buttons while connected:
 //   Up / Page back      scroll back through history
@@ -30,7 +31,8 @@ class SdCardFont;
 //   Confirm, held       paste the clipboard
 //   Right twice         disconnect
 //
-// Keyboard: Ctrl+Shift+C copy mode, Ctrl+Shift+V paste. In copy mode the
+// Keyboard: Ctrl+Shift+C copy mode, Ctrl+Shift+V paste, Ctrl+Shift+Plus and
+// Ctrl+Shift+Minus text size, Ctrl+Shift+R rotate the screen. In copy mode the
 // arrows (or Up/Down/Left/Right) move a cursor over the screen and history,
 // Space or Confirm marks the start, Enter or Confirm again copies, Esc or Back
 // leaves. Programs on the server can also copy with OSC 52 (tmux, vim).
@@ -65,7 +67,10 @@ class SshTerminalActivity : public Activity {
   void leavePassphrase();
   void showDeviceKey();
   void loopTerminal();
-  void layoutTerminal();
+  // Fit the grid to the font and orientation. keepContents: resize the
+  // screen model instead of clearing it (a change during a session).
+  void layoutTerminal(bool keepContents);
+  void changeDisplay();  // apply prefs_ during a session and tell the server
   // Nerd Font support: a monospace .cpfont on the SD card replaces the
   // built-in proportional font while the terminal is open.
   bool loadTerminalFont();
@@ -94,6 +99,9 @@ class SshTerminalActivity : public Activity {
   std::vector<SshProfile> profiles_;
   std::string listError_;
   int selected_ = 0;
+  // Host list rows after the saved hosts: device key, screen, text size.
+  static constexpr int kExtraRows = 3;
+  TerminalPrefs prefs_;
   std::string publicKey_;
 
   SshProfile active_;
@@ -127,9 +135,13 @@ class SshTerminalActivity : public Activity {
   int fontId_ = 0;
   SdCardFont* termFont_ = nullptr;  // owned; registered with the renderer as termFontId_
   int termFontId_ = 0;
+  std::string termFontPath_;
   int cellW_ = 10;
   int cellH_ = 20;
+  int originX_ = 0;
   int originY_ = 0;
+  int statusY_ = 0;
+  int bottomInset_ = 0;
   int updatesSinceFull_ = 0;
   bool fullRefreshNext_ = false;
   unsigned long lastRenderMs_ = 0;
