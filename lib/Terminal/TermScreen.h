@@ -33,10 +33,14 @@ class TermScreen {
   // Bytes the terminal must send back to the host (cursor position and
   // device attribute reports).
   using ReplyFn = std::function<void(const std::string&)>;
+  // Text a program on the host copied with OSC 52 (tmux, vim, printf).
+  using ClipboardFn = std::function<void(const std::string&)>;
+  static constexpr size_t kMaxOscBytes = 16384;
 
   TermScreen(int cols, int rows, int scrollbackLines = 200);
 
   void setReply(ReplyFn reply) { reply_ = std::move(reply); }
+  void setClipboardHandler(ClipboardFn fn) { clipboard_ = std::move(fn); }
   void write(const uint8_t* data, size_t len);
   void write(const std::string& s) { write(reinterpret_cast<const uint8_t*>(s.data()), s.size()); }
   void resize(int cols, int rows);
@@ -48,12 +52,24 @@ class TermScreen {
   int cursorRow() const { return curY_; }
   bool cursorVisible() const { return cursorVisible_; }
   bool appCursorKeys() const { return appCursor_; }
+  bool bracketedPaste() const { return bracketedPaste_; }
 
   // Row 0 is the top of the live screen. With a scroll offset > 0 the view
   // shows scrollback instead; viewCell() reads through it.
   const Cell& cell(int col, int row) const { return screen()[row * cols_ + col]; }
   const Cell& viewCell(int col, int row) const;
   std::string rowText(int row) const;  // live screen, UTF-8, right-trimmed
+
+  // History addressing for copy mode: lines 0..scrollbackSize()-1 are the
+  // scrollback (oldest first), then the live screen rows.
+  int historyLines() const { return static_cast<int>(scrollback_.size()) + rows_; }
+  int viewTopLine() const { return static_cast<int>(scrollback_.size()) - viewOffset_; }
+  const Cell& historyCell(int col, int line) const;
+  // Text between two positions, inclusive, in reading order. Trailing spaces
+  // are dropped from each line and lines are joined with '\n'.
+  std::string historyText(int line0, int col0, int line1, int col1) const;
+  // Scroll the view so that a history line is on screen.
+  void showHistoryLine(int line);
 
   int scrollbackSize() const { return static_cast<int>(scrollback_.size()); }
   int viewOffset() const { return viewOffset_; }
@@ -88,6 +104,7 @@ class TermScreen {
   void saveCursor();
   void restoreCursor();
   void setAltScreen(bool on);
+  void handleOsc();
 
   int cols_;
   int rows_;
@@ -109,6 +126,7 @@ class TermScreen {
   bool originMode_ = false;
   bool cursorVisible_ = true;
   bool appCursor_ = false;
+  bool bracketedPaste_ = false;
   std::vector<bool> tabs_;
 
   struct Saved {
@@ -126,7 +144,11 @@ class TermScreen {
   uint32_t utf8Cp_ = 0;
   uint8_t utf8Remaining_ = 0;
 
+  std::string osc_;
+  bool oscOverflow_ = false;
+
   ReplyFn reply_;
+  ClipboardFn clipboard_;
 };
 
 }  // namespace term

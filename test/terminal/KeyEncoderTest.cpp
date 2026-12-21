@@ -40,3 +40,12 @@ TEST(KeyEncoder, EditingAndFunctionKeys) {
   EXPECT_EQ(term::encodeKey(k(Key::F5), false), "\x1b[15~");
   EXPECT_EQ(term::encodeKey(k(Key::F12, keyinput::MOD_SHIFT), false), "\x1b[24;2~");
 }
+
+TEST(KeyEncoder, PasteText) {
+  EXPECT_EQ(term::encodePaste("ls -la\nexit\r\n", false), "ls -la\rexit\r");
+  EXPECT_EQ(term::encodePaste("a\tb", false), "a\tb");
+  // Control characters (an embedded ESC sequence, Ctrl+C) are dropped.
+  EXPECT_EQ(term::encodePaste("x\x1b[201~y\x03z", false), "x[201~yz");
+  EXPECT_EQ(term::encodePaste("\xC3\xA9t\xC3\xA9", false), "\xC3\xA9t\xC3\xA9");
+  EXPECT_EQ(term::encodePaste("one\ntwo", true), "\x1b[200~one\rtwo\x1b[201~");
+}
