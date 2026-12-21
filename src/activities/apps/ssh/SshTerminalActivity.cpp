@@ -13,6 +13,7 @@
 #include "activities/network/WifiSelectionActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "input/BleKeyboardService.h"
 #include "network/WifiUtils.h"
 #include "util/Clipboard.h"
 
@@ -339,6 +340,10 @@ void SshTerminalActivity::loopTerminal() {
   }
 
   bool dirty = false;
+  if (blekbd::capsLock() != capsShown_) {
+    capsShown_ = blekbd::capsLock();
+    dirty = true;
+  }
   const auto state = backend_->state();
 
   // Remote output into the screen model.
@@ -823,6 +828,7 @@ void SshTerminalActivity::drawTerminalContents() {
   // Status bar: host or what is happening.
   std::string status = lastStatus_;
   if (!notice_.empty()) status = notice_;
+  if (capsShown_) status = "CAPS  " + status;
   {
     std::lock_guard<std::mutex> lock(screenMutex_);
     if (screen_ && screen_->viewOffset() > 0) {

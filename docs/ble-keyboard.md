@@ -96,6 +96,9 @@ that are not plain ASCII (Ctrl+[ is still Esc in the terminal).
 
 ## Limits
 
-- Holding a key does not repeat it yet.
-- Caps Lock is ignored.
+- Holding a key does not repeat it yet: freeink-sdk treats a key with no new
+  report for 150 ms as released (for page-turner remotes), and keyboards send
+  nothing while a key is held.
+- Caps Lock works on letter keys (the keyboard's Caps Lock light does not
+  change). The SSH terminal shows CAPS in its status bar while it is on.
 - One keyboard is connected at a time.

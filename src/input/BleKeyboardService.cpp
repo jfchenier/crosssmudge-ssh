@@ -201,6 +201,8 @@ bool setLayout(const std::string& id, std::string* error) {
   return true;
 }
 
+bool capsLock() { return g_translator.capsLock(); }
+
 void injectHidKey(uint8_t usage, uint8_t hidMods) {
   ensureLoaded();
   keyinput::KeyEvent out[2];

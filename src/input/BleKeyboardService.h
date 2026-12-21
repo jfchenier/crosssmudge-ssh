@@ -44,6 +44,9 @@ std::vector<std::string> layoutIds();  // built-ins plus .layout files on the SD
 // can't be loaded; error says why.
 bool setLayout(const std::string& id, std::string* error = nullptr);
 
+// Caps Lock state (toggled by the keyboard's Caps Lock key).
+bool capsLock();
+
 // Feed one HID key press through the current layout, as if the keyboard had
 // sent it. Used by the simulator test harness.
 void injectHidKey(uint8_t usage, uint8_t hidMods);
