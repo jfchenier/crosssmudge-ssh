@@ -16,6 +16,7 @@
 #include "input/BleKeyboardService.h"
 #include "network/WifiUtils.h"
 #include "util/Clipboard.h"
+#include "util/MemoryStats.h"
 
 #if CROSSSMUDGE_APP_CAP_SSH
 #include "SshBackend.h"
@@ -345,6 +346,13 @@ void SshTerminalActivity::loopTerminal() {
     dirty = true;
   }
   const auto state = backend_->state();
+  if (state != loggedState_) {
+    // Heap use at the points where the SSH session allocates or frees the most.
+    if (state == TermBackend::State::Open) logMemoryStats("SSH session open");
+    if (state == TermBackend::State::Closed) logMemoryStats("SSH session closed");
+    loggedState_ = state;
+    dirty = true;  // the disconnected banner appears or goes away
+  }
 
   // Remote output into the screen model.
   std::string output;
@@ -873,4 +881,22 @@ void SshTerminalActivity::drawTerminalContents() {
       screen_->clearDirty();
     }
   }
+
+  if (backend_ && backend_->state() == TermBackend::State::Closed) drawDisconnectedBanner();
+}
+
+void SshTerminalActivity::drawDisconnectedBanner() {
+  // An inverse box over the bottom of the screen, so an ended session is
+  // obvious even when the last output filled the screen.
+  const int w = renderer.getScreenWidth();
+  const int h = renderer.getScreenHeight();
+  const int lineH = cellH_ + 2;
+  const int boxH = lineH * 2 + kStatusBarPad * 4;
+  const int y = h - boxH - kStatusBarPad;
+  renderer.fillRect(8, y, w - 16, boxH, true);
+  std::string reason = lastStatus_.empty() ? "Disconnected" : lastStatus_;
+  reason = renderer.truncatedText(fontId_, reason.c_str(), w - 40);
+  renderer.drawText(fontId_, 20, y + kStatusBarPad * 2, reason.c_str(), false, EpdFontFamily::BOLD);
+  const std::string hint = renderer.truncatedText(fontId_, "Confirm: reconnect    Back: leave", w - 40);
+  renderer.drawText(fontId_, 20, y + kStatusBarPad * 2 + lineH, hint.c_str(), false);
 }
