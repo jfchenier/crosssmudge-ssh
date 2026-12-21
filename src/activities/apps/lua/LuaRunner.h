@@ -56,6 +56,7 @@ class LuaRunner {
 
   // Permissions declared in manifest.json, known after init().
   bool hasPermission(const char* name) const;
+  const std::vector<std::string>& permissions() const { return permissions_; }
   void onExit();
 
   bool checkAndClearRedrawRequested() {
