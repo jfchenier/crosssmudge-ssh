@@ -74,7 +74,7 @@ void DailyPaperActivity::launchWifi() {
   startActivityForResult(std::make_unique<WifiSelectionActivity>(renderer, mappedInput),
                          [this](const ActivityResult& result) {
                            if (result.isCancelled) {
-                             fail(tr(STR_WIFI_CONN_FAILED));
+                             fail(tr(STR_CONNECTION_FAILED));
                              return;
                            }
                            state = State::WORKING;
