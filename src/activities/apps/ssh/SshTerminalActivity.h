@@ -46,7 +46,10 @@ class SshTerminalActivity : public Activity {
   bool preventAutoSleep() override { return mode_ == Mode::Terminal; }
 
  private:
-  enum class Mode { List, ShowKey, Password, Terminal };
+  enum class Mode { List, ShowKey, Password, Passphrase, Terminal };
+  // Steps of the device key passphrase screens.
+  enum class PassStep { Unlock, Old, New, Confirm };
+  enum class PassPurpose { Unlock, Create, Protect, Change };
 
   void reloadProfiles();
   void connect(const SshProfile& profile, const std::string& password);
@@ -55,6 +58,12 @@ class SshTerminalActivity : public Activity {
   void loopList();
   void loopShowKey();
   void loopPassword();
+  void loopPassphrase();
+  // Start a passphrase screen. connectAfter: connect to active_ when done.
+  void askPassphrase(PassPurpose purpose, bool connectAfter);
+  void submitPassphrase();  // runs the slow KDF work after "Working..." is drawn
+  void leavePassphrase();
+  void showDeviceKey();
   void loopTerminal();
   void layoutTerminal();
   // Nerd Font support: a monospace .cpfont on the SD card replaces the
@@ -78,6 +87,7 @@ class SshTerminalActivity : public Activity {
   void renderList();
   void renderShowKey();
   void renderPassword();
+  void renderPassphrase();
   void renderTerminal();
 
   Mode mode_ = Mode::List;
@@ -88,6 +98,15 @@ class SshTerminalActivity : public Activity {
 
   SshProfile active_;
   std::string passwordInput_;
+  // Passphrase screens. Inputs are wiped as soon as they are used.
+  PassStep passStep_ = PassStep::Unlock;
+  PassPurpose passPurpose_ = PassPurpose::Unlock;
+  bool passConnectAfter_ = false;
+  std::string passInput_;
+  std::string passOld_;
+  std::string passNew_;
+  std::string passMessage_;
+  unsigned long passBusySince_ = 0;  // 0 = not busy
   std::string lastStatus_;
 
   std::unique_ptr<TermBackend> backend_;

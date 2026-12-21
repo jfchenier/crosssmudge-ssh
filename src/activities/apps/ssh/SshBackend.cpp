@@ -3,13 +3,12 @@
 #include "SshBackend.h"
 
 #include <Arduino.h>
+#include <KeyVault.h>
 #include <KnownHosts.h>
 #include <Logging.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <libssh/libssh.h>
-
-#include "SshKeyStore.h"
 
 namespace {
 
@@ -39,9 +38,11 @@ struct SessionGuard {
 
 }  // namespace
 
-SshBackend::SshBackend(SshProfile profile, std::string password, std::string knownHosts, int cols, int rows)
+SshBackend::SshBackend(SshProfile profile, std::string password, std::string privateKey, std::string knownHosts,
+                       int cols, int rows)
     : profile_(std::move(profile)),
       password_(std::move(password)),
+      privateKey_(std::move(privateKey)),
       cols_(cols),
       rows_(rows),
       knownHosts_(std::move(knownHosts)) {}
@@ -63,6 +64,7 @@ SshBackend::~SshBackend() {
   SshBackend::stop();  // qualified: no virtual dispatch from a destructor
   // The task holds `this`; wait for it to unwind before the object goes.
   for (int i = 0; i < 500 && taskRunning_.load(); i++) delay(10);
+  keyvault::wipe(privateKey_);
 }
 
 void SshBackend::start() {
@@ -98,9 +100,9 @@ void SshBackend::run() {
   SessionGuard g;
   const std::string where = profile_.user + "@" + profile_.host;
 
-  const std::string privB64 = SshKeyStore::privateKeyBase64();
-  if (!privB64.empty()) {
-    ssh_pki_import_privkey_base64(privB64.c_str(), nullptr, nullptr, nullptr, &g.key);
+  if (!privateKey_.empty()) {
+    ssh_pki_import_privkey_base64(privateKey_.c_str(), nullptr, nullptr, nullptr, &g.key);
+    keyvault::wipe(privateKey_);
   }
 
   g.session = ssh_new();

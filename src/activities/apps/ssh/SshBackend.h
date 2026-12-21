@@ -14,7 +14,10 @@
 // shell channel and the terminal.
 class SshBackend : public TermBackend {
  public:
-  SshBackend(SshProfile profile, std::string password, std::string knownHosts, int cols, int rows);
+  // privateKey is the unlocked device key (OpenSSH base64), or empty to log
+  // in with the password only. The backend wipes its copy once it is loaded.
+  SshBackend(SshProfile profile, std::string password, std::string privateKey, std::string knownHosts, int cols,
+             int rows);
   ~SshBackend() override;
 
   void start() override;
@@ -35,6 +38,7 @@ class SshBackend : public TermBackend {
 
   SshProfile profile_;
   std::string password_;
+  std::string privateKey_;
   std::atomic<int> cols_;
   std::atomic<int> rows_;
   std::atomic<bool> resizePending_{false};

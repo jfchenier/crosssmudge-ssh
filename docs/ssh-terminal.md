@@ -11,17 +11,46 @@ Built into the `x4-classic` firmware (`CROSSSMUDGE_APP_CAP_SSH`). Open
    [{"name": "Home server", "host": "192.168.1.10", "port": 22, "user": "me"}]
    ```
 
-2. Open SSH Terminal → **Show device key**. The first time, the device
-   generates an ed25519 key (kept in internal flash, NVS) and shows the
-   public key. The same line is written to `/.crosssmudge/ssh/id_ed25519.pub`.
-   Append it to `~/.ssh/authorized_keys` on the server. Use a dedicated
-   account with limited rights: anyone with USB access to the device can
-   read the private key.
+2. Open SSH Terminal → **Show device key**. The first time, the device asks
+   for a passphrase (twice), generates an ed25519 key, encrypts it with the
+   passphrase and keeps it in internal flash (NVS). It then shows the public
+   key, which is also written to `/.crosssmudge/ssh/id_ed25519.pub`. Append
+   it to `~/.ssh/authorized_keys` on the server, ideally for a dedicated
+   account with limited rights.
 3. Pick the host. Wi-Fi comes up if needed (saved networks connect on
    their own).
 
 If key login is refused, press Enter on the closed session to type a
 password instead.
+
+## Device key passphrase
+
+The private key never goes on the SD card, and in flash it is encrypted:
+PBKDF2-HMAC-SHA256 (tuned to take about a second on the X4) derives an
+AES-256-GCM key from the passphrase. Someone who copies the SD card, or even
+reads the whole flash chip, gets nothing they can log in with unless they
+also know the passphrase.
+
+- The first connection after opening SSH Terminal asks for the passphrase.
+  The decrypted key stays in RAM only. It is wiped when you leave SSH
+  Terminal, when the device sleeps or restarts, and after 10 minutes without
+  a session.
+- After 3 wrong passphrases each new try waits longer (1 s, 2 s, 4 s … up to
+  5 minutes). The count survives a restart.
+- **Show device key → Change** changes the passphrase. The key itself, and so
+  `authorized_keys`, stay the same.
+- A key made by an older firmware has no passphrase yet. **Show device key**
+  says so; press **Protect** to add one, which also deletes the
+  unencrypted copy. NVS only marks a deleted entry as erased, so the old bytes
+  can stay in flash until NVS reuses that page; for a clean slate, flash the
+  full image (which erases NVS) and make a new key instead.
+- The passphrase can't be recovered. If it is lost, the key can't be used:
+  erase the flash's NVS (or reflash with the full image) to make a new one,
+  then add the new public key to your servers.
+
+A keyboard is needed to type the passphrase (Bluetooth or USB serial).
+
+On-disk format: see `lib/SshCore/KeyVault.h`.
 
 ## Host keys
 
