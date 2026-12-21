@@ -131,6 +131,11 @@ class LuaAppActivity : public Activity {
       }
     }
 
+    {
+      std::lock_guard<std::mutex> lock(luaMutex_);
+      if (runner_->onNetPoll()) buttonHandled = true;
+    }
+
     if (runner_->checkAndClearWifiConnectRequested()) {
       usedWifi_ = true;
       startActivityForResult(std::make_unique<WifiSelectionActivity>(renderer, mappedInput),
