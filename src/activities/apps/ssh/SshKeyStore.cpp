@@ -1,6 +1,6 @@
-#if CROSSSMUDGE_APP_CAP_SSH || defined(SIMULATOR)
-
 #include "SshKeyStore.h"
+
+#if CROSSSMUDGE_APP_CAP_SSH || defined(SIMULATOR)
 
 #include <Arduino.h>
 #include <HalStorage.h>
@@ -351,6 +351,28 @@ std::string publicKeyLine() {
   return pub;
 }
 
+}  // namespace SshKeyStore
+
+#else
+
+// Firmware without SSH. Kept out of the header so the screens' checks are not
+// folded away at compile or analysis time.
+namespace SshKeyStore {
+State state() { return State::Plain; }
+bool create(const std::string&, std::string* error) {
+  if (error) *error = "SSH is not in this firmware";
+  return false;
+}
+bool protect(const std::string& passphrase, std::string* error) { return create(passphrase, error); }
+Unlock change(const std::string&, const std::string&) { return Unlock::NoKey; }
+Unlock unlock(const std::string&) { return Unlock::NoKey; }
+uint32_t retryWaitMs() { return 0; }
+bool isUnlocked() { return true; }
+void lock() {}
+void touch() {}
+void lockIfIdle() {}
+std::string unlockedKey() { return {}; }
+std::string publicKeyLine() { return "SSH is not built into this firmware."; }
 }  // namespace SshKeyStore
 
 #endif

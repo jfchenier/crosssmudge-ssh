@@ -4,8 +4,6 @@
 #include <cstdint>
 #include <string>
 
-#if CROSSSMUDGE_APP_CAP_SSH || defined(SIMULATOR)
-
 // The device's ed25519 login key.
 //
 // The private key lives in NVS (internal flash), never on the SD card, and is
@@ -20,7 +18,9 @@
 // passphrase is added or changed.
 //
 // The simulator has no libssh: it stores a stand-in key in a file on the
-// simulated SD card so the passphrase screens can be tested.
+// simulated SD card so the passphrase screens can be tested. Firmware
+// without SSH gets stubs (see the end of SshKeyStore.cpp): there is no
+// device key there, only the terminal's local echo test.
 namespace SshKeyStore {
 
 enum class State { None, Plain, Encrypted };
@@ -55,30 +55,3 @@ std::string unlockedKey();
 std::string publicKeyLine();
 
 }  // namespace SshKeyStore
-
-#else
-
-// Firmware without SSH: the terminal only has its local echo test, so there
-// is no device key. Stubs keep the screens compiling.
-namespace SshKeyStore {
-enum class State { None, Plain, Encrypted };
-enum class Unlock { Ok, WrongPassphrase, Corrupt, Wait, NoKey };
-constexpr size_t kMinPassphrase = 6;
-inline State state() { return State::Plain; }
-inline bool create(const std::string&, std::string* error) {
-  if (error) *error = "SSH is not in this firmware";
-  return false;
-}
-inline bool protect(const std::string& p, std::string* error) { return create(p, error); }
-inline Unlock change(const std::string&, const std::string&) { return Unlock::NoKey; }
-inline Unlock unlock(const std::string&) { return Unlock::NoKey; }
-inline uint32_t retryWaitMs() { return 0; }
-inline bool isUnlocked() { return true; }
-inline void lock() {}
-inline void touch() {}
-inline void lockIfIdle() {}
-inline std::string unlockedKey() { return {}; }
-inline std::string publicKeyLine() { return "SSH is not built into this firmware."; }
-}  // namespace SshKeyStore
-
-#endif
