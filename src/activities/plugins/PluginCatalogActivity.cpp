@@ -835,6 +835,13 @@ bool PluginCatalogActivity::fetchBrowseResponse() {
     requestUpdate();
   } else {
     fail(StrId::STR_FETCH_FEED_FAILED);
+#if CROSSSMUDGE_APP_CAP_PLUGIN_HTTP_DETAIL
+    // Say what went wrong: an HTTP status, or no usable response at all.
+    char detail[24];
+    const int why = pluginhttp::lastFailure();
+    snprintf(detail, sizeof(detail), why > 0 ? " (HTTP %d)" : " (code %d)", why);
+    errorMessage += detail;
+#endif
   }
   return false;
 }

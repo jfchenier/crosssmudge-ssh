@@ -47,5 +47,11 @@
 #define CROSSSMUDGE_APP_CAP_PAPER_PLUGIN 1
 #endif
 
+// Plugin catalogs follow same-server redirects and show why a fetch failed
+// (the HTTP status). Off on the C3 X3/X4 build, which has no flash to spare.
+#ifndef CROSSSMUDGE_APP_CAP_PLUGIN_HTTP_DETAIL
+#define CROSSSMUDGE_APP_CAP_PLUGIN_HTTP_DETAIL 1
+#endif
+
 // Every button-only reader uses the full-screen menu and its bounded sample preview.
 #define CROSSINK_APP_READER_SAMPLE_PREVIEW (!CROSSINK_APP_CAP_TOUCH)
