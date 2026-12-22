@@ -7,6 +7,7 @@
 ### Changed
 
 - Rebased CrossSmudge onto CrossInk v2.0.0. The upstream changes are listed under CrossInk v2.0.0 and v1.6.1 below. The CrossSmudge firmware version is now 2.0.0.
+- **Download Languages** works again: CrossSmudge builds its own language and hyphenation packs, which include its added screens, and publishes them on its docs site under `/languages/`. A new `Language downloads` workflow keeps every build's packs on the `language-assets` branch, so older firmware keeps finding its own.
 
 ## [CrossInk v2.0.0] - 2026-11-24
 

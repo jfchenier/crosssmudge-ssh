@@ -40,6 +40,18 @@ jobs:
 
       - run: npm run build
         working-directory: site
+      # The reader downloads its language and hyphenation packs from /languages/
+      # (see .github/workflows/language-assets.yml). The branch keeps every
+      # build's packs, so older firmware keeps finding its own.
+      - name: Add language downloads
+        run: |
+          if git ls-remote --exit-code --heads origin language-assets >/dev/null; then
+            git fetch --depth 1 origin language-assets
+            mkdir -p site/dist/languages
+            git archive FETCH_HEAD | tar -x -C site/dist/languages
+          else
+            echo 'No language-assets branch yet, so the site has no language downloads'
+          fi
 
       - uses: actions/upload-pages-artifact@v4
         with:
