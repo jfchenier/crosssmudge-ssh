@@ -1,4 +1,5 @@
 #pragma once
+#include <AppCapabilities.h>
 #include <I18n.h>
 
 #include <memory>
@@ -42,8 +43,21 @@ class PluginCatalogActivity final : public CatalogActivity {
   void onEnter() override;
   void loop() override;
   void onExit() override;
+#if CROSSSMUDGE_APP_CAP_PAPER_PLUGIN
+  // Today's Paper: fetches this plugin's newest edition and opens it in the
+  // reader, showing only progress. Without the plugin, the list shows.
+  void openPluginOnEnter(std::string name) { openOnEnter = std::move(name); }
 
  private:
+  std::string openOnEnter;
+  bool paperMode = false;        // no plugin list; Back goes Home
+  std::string lastDownloadPath;  // where downloadBook() saved the file
+  bool openPaperCatalog();
+  bool pickPaperEdition();
+  void openPaper(const std::string& path);
+#else
+ private:
+#endif
 #ifdef SIMULATOR
   friend struct PluginCatalogSmokeTest;
 #endif

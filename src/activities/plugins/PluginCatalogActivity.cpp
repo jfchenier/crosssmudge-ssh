@@ -1,5 +1,6 @@
 #include "PluginCatalogActivity.h"
 
+#include <AppCapabilities.h>
 #include <AppVersion.h>
 #include <Arduino.h>
 #include <ArduinoJson.h>
@@ -20,6 +21,10 @@
 #include <XmlListParser.h>
 #include <strings.h>
 
+#if CONFIG_SPIRAM_USE_MALLOC
+#include <esp_heap_caps.h>
+#endif
+
 #include <algorithm>
 #include <array>
 #include <cstdlib>
@@ -29,6 +34,8 @@
 #include <type_traits>
 
 #include "CrossPointSettings.h"
+#include "CrossPointState.h"
+#include "DailyPaper.h"
 #include "MappedInputManager.h"
 #include "SdCardFontSystem.h"
 #include "SilentRestart.h"
@@ -41,6 +48,7 @@
 #include "network/HttpDownloader.h"
 #include "network/ProtectedPaths.h"
 #include "util/BookCacheUtils.h"
+#include "util/DailyPaperEditions.h"
 #include "util/FirmwareIdentity.h"
 #include "util/PluginBundle.h"
 #include "util/PluginEvents.h"
@@ -461,8 +469,78 @@ void PluginCatalogActivity::onEnter() {
   RenderLock lock;
   CatalogActivity::onEnter();
   sdFontSystem.releaseForNetwork(renderer);
+#if CROSSSMUDGE_APP_CAP_PAPER_PLUGIN
+  if (!openOnEnter.empty() && openPaperCatalog()) return;
+#endif
   enterPluginPicker();
 }
+
+#if CROSSSMUDGE_APP_CAP_PAPER_PLUGIN
+bool PluginCatalogActivity::openPaperCatalog() {
+  const std::string name = std::move(openOnEnter);
+  openOnEnter.clear();
+  for (const PluginRef& plugin : discoverPlugins()) {
+    if (plugin.name != name || plugin.deviceKind != PluginLocations::DeviceKind::Catalog) continue;
+    paperMode = true;
+    pickerReturnName = plugin.name;
+    manifestPath = plugin.manifestPath;
+    catalogTitle = tr(STR_TODAYS_PAPER);
+    enterCatalog();
+    return true;
+  }
+  LOG_ERR("PAPER", "Plugin %s is not installed", name.c_str());
+  return false;
+}
+
+// Picks the newest row by the YYYY-MM-DD in its title (or id). A copy already
+// in the paper's folder opens as is; otherwise the row downloads, then opens.
+bool PluginCatalogActivity::pickPaperEdition() {
+  int best = -1;
+  std::string bestDay;
+  for (size_t i = 0; i < itemCount; ++i) {
+    if (items[i].isDir) continue;
+    const std::string* text = &items[i].title;
+    size_t pos = daily_paper::datePosition(*text);
+    if (pos == std::string::npos) {
+      text = &items[i].id;
+      pos = daily_paper::datePosition(*text);
+    }
+    if (pos == std::string::npos) continue;
+    std::string day = text->substr(pos, 10);
+    if (day > bestDay) {
+      bestDay = std::move(day);
+      best = static_cast<int>(i);
+    }
+  }
+  if (best < 0) {
+    LOG_ERR("PAPER", "No dated edition in the catalog");
+    return false;
+  }
+  daily_paper::Config config;
+  if (!daily_paper::loadConfig(config)) {
+    config = daily_paper::Config{};
+    config.keep = 0;
+  }
+  const std::string local = daily_paper::newestEdition(config);
+  if (!local.empty() && daily_paper::isFromDay(local, bestDay.c_str())) {
+    openPaper(local);
+    return true;
+  }
+  LOG_INF("PAPER", "Downloading the %s edition", bestDay.c_str());
+  downloadItem(best);
+  return true;
+}
+
+void PluginCatalogActivity::openPaper(const std::string& path) {
+  // Reading needs the normal boot's heap, so restart into the reader.
+  LOG_INF("PAPER", "Opening %s", path.c_str());
+  APP_STATE.openEpubPath = path;
+  if (APP_STATE.saveToFile() && silentRestartToReader()) return;
+  LOG_ERR("PAPER", "Restart into the reader failed; opening it here");
+  APP_STATE.openEpubPath.clear();
+  activityManager.goToReader(path);
+}
+#endif
 
 // Input and view state share RenderLock. Network work is queued by input
 // callbacks so the loading screen can finish before any blocking I/O begins.
@@ -648,7 +726,15 @@ void PluginCatalogActivity::enterCatalog() {
 // Leaving the open catalog (Back at its root, or Back out of an error /
 // sign-in screen): return to the plugin picker. Wi-Fi stays up so the next
 // pick connects instantly; onExit tears it down when the activity ends.
-void PluginCatalogActivity::exitCatalog() { enterPluginPicker(); }
+void PluginCatalogActivity::exitCatalog() {
+#if CROSSSMUDGE_APP_CAP_PAPER_PLUGIN
+  if (paperMode) {
+    activityManager.goHome();
+    return;
+  }
+#endif
+  enterPluginPicker();
+}
 
 void PluginCatalogActivity::resetBrowse() {
   clearItems();
@@ -820,6 +906,13 @@ bool PluginCatalogActivity::fetchBrowseResponse() {
     requestUpdate();
   } else {
     fail(StrId::STR_FETCH_FEED_FAILED);
+#if CROSSSMUDGE_APP_CAP_PLUGIN_HTTP_DETAIL
+    // Say what went wrong: an HTTP status, or no usable response at all.
+    char detail[24];
+    const int why = pluginhttp::lastFailure();
+    snprintf(detail, sizeof(detail), why > 0 ? " (HTTP %d)" : " (code %d)", why);
+    errorMessage += detail;
+#endif
   }
   return false;
 }
@@ -835,11 +928,25 @@ bool PluginCatalogActivity::allocateItems(const size_t capacity) {
   // Reserve headroom for the bounded parser captures (24 KB), Expat, row
   // labels and the UI. This is a preflight hint; the array itself is fallible.
   const size_t bytes = capacity * sizeof(Item);
-  if (ESP.getFreeHeap() < bytes + 64 * 1024 || ESP.getMaxAllocHeap() < bytes + 1024 ||
-      !(items = makeUniqueNoThrow<Item[]>(capacity))) {
+#if CONFIG_SPIRAM_USE_MALLOC
+  // On PSRAM boards an array this size comes from PSRAM, so check PSRAM for
+  // it; internal DRAM then only needs room for TLS, Expat and row labels.
+  const bool fits = heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM) >= bytes + 1024
+                        ? ESP.getFreeHeap() >= 40 * 1024
+                        : ESP.getFreeHeap() >= bytes + 64 * 1024 && ESP.getMaxAllocHeap() >= bytes + 1024;
+#else
+  const bool fits = ESP.getFreeHeap() >= bytes + 64 * 1024 && ESP.getMaxAllocHeap() >= bytes + 1024;
+#endif
+  if (!fits || !(items = makeUniqueNoThrow<Item[]>(capacity))) {
     LOG_ERR("PCAT", "Insufficient heap for %u catalog rows (%u bytes; free=%u maxAlloc=%u)",
             static_cast<unsigned>(capacity), static_cast<unsigned>(bytes), ESP.getFreeHeap(), ESP.getMaxAllocHeap());
     fail(StrId::STR_MEMORY_ERROR);
+#if CROSSSMUDGE_APP_CAP_PLUGIN_HTTP_DETAIL
+    char detail[48];
+    snprintf(detail, sizeof(detail), " (%u KB needed, %u KB free)", static_cast<unsigned>(bytes / 1024),
+             static_cast<unsigned>(ESP.getFreeHeap() / 1024));
+    errorMessage += detail;
+#endif
     return false;
   }
   return true;
@@ -921,6 +1028,10 @@ plugincatalogpaging::Paging PluginCatalogActivity::browsePaging() const {
 void PluginCatalogActivity::fetchPageNow(const int newPage) {
   if (!manifest.isXmlList()) page = newPage;
   if (!fetchBrowseResponse() || !parseBrowseResponse()) return;
+#if CROSSSMUDGE_APP_CAP_PAPER_PLUGIN
+  // Today's Paper skips the list; with no dated row the list shows instead.
+  if (paperMode && pickPaperEdition()) return;
+#endif
   nav.reset();
   state = State::BROWSING;
   requestUpdate();
@@ -1119,6 +1230,14 @@ void PluginCatalogActivity::downloadItemNow(const int itemIndex) {
   }
   requestUpdateAndWait();
   const auto result = manifest.isBundle() && !item.files.empty() ? downloadBundle(item) : downloadBook(item);
+#if CROSSSMUDGE_APP_CAP_PAPER_PLUGIN
+  if (paperMode && result == HttpDownloader::OK && !lastDownloadPath.empty()) {
+    session.reset();
+    RenderLock lock;
+    openPaper(lastDownloadPath);
+    return;
+  }
+#endif
   session.reset();
   item = {};
   RenderLock lock;
@@ -1130,6 +1249,12 @@ void PluginCatalogActivity::downloadItemNow(const int itemIndex) {
 }
 
 void PluginCatalogActivity::downloadFinished(const bool cancelled) {
+#if CROSSSMUDGE_APP_CAP_PAPER_PLUGIN
+  if (paperMode && cancelled) {
+    activityManager.goHome();
+    return;
+  }
+#endif
   state = cancelled ? State::BROWSING : State::DONE;
   requestUpdate();
 }
@@ -1264,6 +1389,9 @@ HttpDownloader::DownloadError PluginCatalogActivity::downloadBook(const Item& it
     result = fetchFile();
   }
   if (result != HttpDownloader::OK) return result;
+#if CROSSSMUDGE_APP_CAP_PAPER_PLUGIN
+  lastDownloadPath = dest;
+#endif
   clearBookCache(dest);
   if (library::fileTypeFor(dest)) library::invalidateLibraryIndex();
 

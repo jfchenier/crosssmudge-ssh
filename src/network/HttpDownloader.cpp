@@ -28,6 +28,11 @@
 #include "network/WifiPowerSaveGuard.h"
 #include "util/UrlUtils.h"
 
+#if CROSSSMUDGE_APP_CAP_PLUGIN_HTTP_DETAIL
+static int lastHttpStatus = 0;
+int HttpDownloader::lastStatus() { return lastHttpStatus; }
+#endif
+
 struct HttpDownloader::Session::State {
 #if defined(FREEINK_NET_WOLFSSL) || defined(FREEINK_NET_EXTERNAL_TLS)
   freeink::SecureHttpClient client;
@@ -399,6 +404,9 @@ HttpDownloader::DownloadError runGetWolfSsl(const std::string& url, const std::s
     }
 
     LOG_DBG("HTTP", "wolfSSL GET: %s", UrlUtils::forLog(currentUrl).c_str());
+#if CROSSSMUDGE_APP_CAP_PLUGIN_HTTP_DETAIL
+    lastHttpStatus = 0;
+#endif
     bool prepared = false;
     size_t challengeBytes = 0;
     bool challengeRejected = false;
@@ -444,6 +452,9 @@ HttpDownloader::DownloadError runGetWolfSsl(const std::string& url, const std::s
         [&sink]() { return isCancelRequested(sink.cancelFlag, sink.shouldCancel); });
 
     // GET can fail after receiving headers (including a truncated 200).
+#if CROSSSMUDGE_APP_CAP_PLUGIN_HTTP_DETAIL
+    lastHttpStatus = http.getStatus();
+#endif
     if (sink.diagnostics) {
       sink.diagnostics->status = http.getStatus();
       if (http.getStatus() == 401) {

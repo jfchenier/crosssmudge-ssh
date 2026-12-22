@@ -175,11 +175,13 @@ class ActivityManager {
   void goToFileBrowser(std::string path = {});
   void goToLibrary();
   void goToBrowser();
-  bool goToPlugins(bool networkBootReady = false);
+  bool goToPlugins(bool networkBootReady = false, bool openPaperPlugin = false);
   bool goToOpdsServer(uint32_t serverIndex, bool networkBootReady = false);
-  // Today's paper (see DailyPaper.h): opens today's edition straight away when
-  // it is already on SD, otherwise reboots into the network flow that fetches it.
-  bool goToDailyPaper(bool networkBootReady = false);
+  // Today's paper (see DailyPaper.h): deletes old editions and opens today's.
+  // When it is missing, restarts into the plugin flow that downloads and opens
+  // the newest one (on the X3/X4 image: opens the newest on the card, or the
+  // Plugins list when there is none).
+  void goToDailyPaper();
   void goToReader(std::string path, bool suppressBackRelease = false, bool allowFastInitialRefresh = false,
                   bool cleanImageBaseOnEntry = false, bool keepWakeFrame = false);
   void goToReaderAndRunMenuAction(std::string path, uint8_t action);

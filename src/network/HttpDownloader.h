@@ -12,6 +12,10 @@
 
 #include "HttpRequestDiagnostics.h"
 
+#if __has_include(<AppCapabilities.h>)
+#include <AppCapabilities.h>
+#endif
+
 namespace freeink {
 class SecureHttpClient;
 }
@@ -160,6 +164,11 @@ class HttpDownloader {
                                  ProgressCallback progress = nullptr, const std::string& username = "",
                                  const std::string& password = "", DownloadOptions options = DownloadOptions(),
                                  HttpRequestDiagnostics* diagnostics = nullptr);
+
+#if CROSSSMUDGE_APP_CAP_PLUGIN_HTTP_DETAIL
+  // HTTP status of the last wolfSSL response, or 0 when none arrived.
+  static int lastStatus();
+#endif
 
   /**
    * Download a file to the SD card with optional credentials.

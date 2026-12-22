@@ -1812,7 +1812,7 @@ void setup() {
         launched = activityManager.goToOpdsServer(snapshotPayload, true);
         break;
       case NetworkBootTarget::PLUGINS:
-        launched = activityManager.goToPlugins(true);
+        launched = activityManager.goToPlugins(true, snapshotPayload == 1);
         break;
       case NetworkBootTarget::KOREADER_SYNC:
         launched = startGlobalSyncProgress(true, decodeKOReaderSyncOrientation(snapshotPayload));
@@ -1844,9 +1844,6 @@ void setup() {
         }
         break;
       }
-      case NetworkBootTarget::DAILY_PAPER:
-        launched = activityManager.goToDailyPaper(true);
-        break;
       case NetworkBootTarget::MANAGE_FONTS: {
         auto fontsActivity = makeUniqueNoThrow<FontDownloadActivity>(renderer, mappedInputManager);
         if (fontsActivity) {
