@@ -39,8 +39,8 @@
 #endif
 #endif
 
-// Today's Paper opens its plugin's catalog when today's edition is missing
-// (src/DailyPaper.h). On by default; the ESP32-C3 X3/X4 image has no room left
+// Today's Paper downloads the newest edition through its plugin when today's is
+// missing (src/DailyPaper.h). On by default; the ESP32-C3 X3/X4 image has no room left
 // in its OTA app slot, so there Today's Paper opens the newest edition, or the
 // Plugins list when there is none.
 #ifndef CROSSSMUDGE_APP_CAP_PAPER_PLUGIN

@@ -1185,7 +1185,7 @@ void ActivityManager::goToDailyPaper() {
     goToReader(std::move(newest));
     return;
   }
-  // Today's edition comes from a plugin catalog.
+  // The plugin flow downloads the newest edition and opens it.
   LOG_INF("PAPER", "No edition for today");
   goToPlugins(false, openPlugin);
 }

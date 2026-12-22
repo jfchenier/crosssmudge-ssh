@@ -165,13 +165,14 @@ class HttpDownloader {
                                  const std::string& password = "", DownloadOptions options = DownloadOptions(),
                                  HttpRequestDiagnostics* diagnostics = nullptr);
 
-  /**
-   * Download a file to the SD card with optional credentials.
-   */
 #if CROSSSMUDGE_APP_CAP_PLUGIN_HTTP_DETAIL
   // HTTP status of the last wolfSSL response, or 0 when none arrived.
   static int lastStatus();
 #endif
+
+  /**
+   * Download a file to the SD card with optional credentials.
+   */
   static DownloadError downloadToFile(const std::string& url, const std::string& destPath,
                                       ProgressCallback progress = nullptr, bool* cancelFlag = nullptr,
                                       const std::string& username = "", const std::string& password = "",

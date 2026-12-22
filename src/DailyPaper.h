@@ -8,9 +8,9 @@
 #include "util/DailyPaperEditions.h"
 
 // "Today's paper": one Home entry that opens the newest dated edition in a
-// folder and deletes old ones. It downloads nothing itself: editions arrive
-// through a plugin catalog (such as jfchenier/dayfold-crosspoint-plugin) or by
-// copying files to the card. Configured on the SD card; see
+// folder and deletes old ones. When today's edition is missing, a plugin catalog
+// (such as jfchenier/dayfold-crosspoint-plugin) downloads the newest one; see
+// PluginCatalogActivity::openPluginOnEnter(). Configured on the SD card; see
 // docs/daily-paper.md.
 namespace daily_paper {
 
@@ -21,8 +21,8 @@ struct Config {
   std::string name;  // Optional file name start; empty means any dated file.
   uint8_t keep = 7;  // Editions to keep, the newest included. 0 keeps everything.
 #if CROSSSMUDGE_APP_CAP_PAPER_PLUGIN
-  // Plugin folder whose catalog opens when today's edition is missing; empty
-  // opens the newest edition whatever its date.
+  // Plugin whose catalog supplies the newest edition when today's is missing;
+  // empty opens the newest edition on the card whatever its date.
   std::string plugin = "dayfold";
 #endif
 };
