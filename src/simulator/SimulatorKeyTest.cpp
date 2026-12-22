@@ -20,6 +20,7 @@
 #include "activities/apps/lua/AppPermissions.h"
 #include "activities/apps/lua/LuaAppActivity.h"
 #include "activities/apps/ssh/SshTerminalActivity.h"
+#include "activities/reader/EpubReaderChapterSelectionActivity.h"
 #include "input/BleKeyboardService.h"
 
 extern GfxRenderer renderer;
@@ -106,6 +107,21 @@ void runSimulatorKeyTestTick() {
         activityManager.replaceActivity(std::make_unique<SshTerminalActivity>(renderer, mappedInputManager));
       } else if (std::strcmp(appDir, "blekbd") == 0) {
         activityManager.replaceActivity(std::make_unique<BleKeyboardActivity>(renderer, mappedInputManager));
+      } else if (std::strncmp(appDir, "chapters:", 9) == 0) {
+        // "chapters:/book.epub[@spine]" opens that book's chapter list.
+        std::string path = appDir + 9;
+        int spine = 0;
+        if (const size_t at = path.rfind('@'); at != std::string::npos) {
+          spine = std::atoi(path.c_str() + at + 1);
+          path.resize(at);
+        }
+        auto epub = std::make_shared<Epub>(path, "/.crosspoint");
+        epub->setupCacheDir();
+        if (!epub->load()) LOG_ERR("KEYTEST", "Could not load %s", path.c_str());
+        // The list now takes the current TOC entry rather than a spine index.
+        const int tocIndex = epub->getTocIndexForSpineIndex(spine);
+        activityManager.replaceActivity(
+            std::make_unique<EpubReaderChapterSelectionActivity>(renderer, mappedInputManager, epub, path, tocIndex));
       } else if (std::strcmp(appDir, "paper") == 0) {
         // Same entry point as Home's "Today's Paper".
         activityManager.goToDailyPaper();
