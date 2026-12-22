@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -186,9 +187,16 @@ enum UIIcon {
 // Default theme implementation (Classic Theme)
 // Additional themes can inherit from this and override methods as needed
 
-// Button menus never show more than this many rows on one page, however tall
-// the area is. Code that draws over a button menu must use the same limit.
+// BaseTheme's button menu never shows more than this many rows on one page.
 constexpr int kButtonMenuMaxVisibleItems = 7;
+
+// Rows on one page of Lyra's button menu: as many as fit in the given height.
+// Code that draws over that menu (ApplicationsActivity's app icons) must page
+// the same way, or its icons land on the wrong rows.
+inline int lyraButtonMenuPageItems(const int height, const ThemeMetrics& metrics) {
+  const int rowStep = metrics.menuRowHeight + metrics.menuSpacing;
+  return rowStep > 0 ? std::max(1, (height + metrics.menuSpacing) / rowStep) : 1;
+}
 
 namespace BaseMetrics {
 constexpr ThemeMetrics values = {.batteryWidth = StatusBarMetrics::batteryWidth,
