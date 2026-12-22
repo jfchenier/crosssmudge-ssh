@@ -3,7 +3,6 @@
 #include <FreeInkApp.h>
 #include <FreeInkUIGfxRenderer.h>
 
-#include <array>
 #include <atomic>
 #include <memory>
 #include <string>
@@ -13,7 +12,6 @@
 
 class EpubReaderChapterSelectionActivity final : public Activity {
   using UiApp = freeink::ui::FreeInkApp<20, 4>;
-  static constexpr size_t CHAPTER_WINDOW_SIZE = 20;
 
   std::shared_ptr<Epub> epub;
   std::string epubPath;
@@ -21,30 +19,28 @@ class EpubReaderChapterSelectionActivity final : public Activity {
   bool ignoreInitialUpRelease = false;
   bool ignoreInitialDownRelease = false;
   int currentTocIndex = 0;
-  int selectorIndex = 0;
   freeink::ui::GfxRendererTarget uiTarget;
   UiApp app;
   std::atomic<bool> uiReady{false};
-  int visibleRows = 1;
-  int topIndex = 0;
-  bool initialViewportPending = true;
-  // Decided on the first build from a sample of the TOC (see scanToc()):
-  // give every row as many lines (up to MAX_TITLE_LINES) as the longest
-  // sampled title needs, and make holding Up/Down jump between sections when
-  // the TOC is nested.
+  // Selection and viewport. Rows differ in height, so the list reports back how
+  // many it really drew.
+  freeink::ui::ListNav nav;
+  // Each row is as tall as its own title needs, up to this many lines.
   static constexpr uint8_t MAX_TITLE_LINES = 3;
+  // Decided on the first build from a sample of the TOC (see scanToc()):
+  // holding Up/Down jumps between sections when the TOC is nested.
   bool tocScanned = false;
-  uint8_t rowLines = 1;
   bool hasSections = false;
   int sectionLevel = 1;
-  std::array<std::string, CHAPTER_WINDOW_SIZE> labelWindow{};
-  std::array<freeink::ui::ListItem, CHAPTER_WINDOW_SIZE> itemWindow{};
+  // The list uses each row's title before asking for the next row.
+  std::string rowLabel;
 
   static void chapterScreen(UiApp::ScreenType& screen, void* user);
   static void onRowEvent(const freeink::ui::ActionEvent& event, void* user);
   void buildChapterScreen(UiApp::ScreenType& screen);
   void selectChapter();
-  void scanToc(const freeink::ui::DrawTarget& target, const freeink::ui::TextStyle& labelStyle, int labelWidth);
+  static void provideRow(void* ctx, uint16_t index, freeink::ui::ListItem& item);
+  void scanToc();
   static int tocLevelAt(void* ctx, int index);
 
   // Total TOC items count
