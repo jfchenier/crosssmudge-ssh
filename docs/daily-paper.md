@@ -37,7 +37,8 @@ A **Today's Paper** entry appears at the top of the Home menu once the file exis
 3. The newest edition opens. When the folder has none yet, the **Plugins** catalog opens instead, so you
    can download one.
 
-If `daily-paper.json` can't be read, the newest edition in `/News` still opens, and nothing is deleted.
+If `daily-paper.json` can't be read or is empty, the newest edition in `/News` still opens, and nothing is
+deleted.
 
 ## Dayfold plugin
 
@@ -58,6 +59,6 @@ can read it.
 
 ## Check on hardware
 
-- Serial log lines start with `[PAPER]`: `Opening /News/...`, `Deleted old edition ...`,
-  `No edition in /News; opening Plugins`.
+- Serial log lines start with `[PAPER]`: `Deleted /News/...` for each old edition, and `No edition yet`
+  before Plugins opens.
 - Plugin catalog lines start with `[PCAT]`.

@@ -5,6 +5,8 @@
 // access here, so the logic is covered by the native test in
 // test/daily_paper_editions.
 
+#include <strings.h>
+
 #include <cstddef>
 #include <cstring>
 #include <string>
@@ -33,38 +35,15 @@ inline size_t datePosition(const std::string& filename) {
   return std::string::npos;
 }
 
-inline bool startsWithIgnoreCase(const std::string& text, const std::string& prefix) {
-  if (text.size() < prefix.size()) return false;
-  for (size_t i = 0; i < prefix.size(); ++i) {
-    char a = text[i];
-    char b = prefix[i];
-    if (a >= 'A' && a <= 'Z') a = static_cast<char>(a - 'A' + 'a');
-    if (b >= 'A' && b <= 'Z') b = static_cast<char>(b - 'A' + 'a');
-    if (a != b) return false;
-  }
-  return true;
-}
-
-// File types the reader opens. Partial downloads (".part", ".tmp") never match.
-inline bool isReadableFile(const std::string& filename) {
-  const size_t dot = filename.rfind('.');
-  if (dot == std::string::npos) return false;
-  char ext[6] = {};
-  const size_t len = filename.size() - dot - 1;
-  if (len == 0 || len >= sizeof(ext)) return false;
-  for (size_t i = 0; i < len; ++i) {
-    const char c = filename[dot + 1 + i];
-    ext[i] = (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c;
-  }
-  return strcmp(ext, "epub") == 0 || strcmp(ext, "xtc") == 0 || strcmp(ext, "xtch") == 0 || strcmp(ext, "txt") == 0 ||
-         strcmp(ext, "md") == 0;
-}
+// File types the reader opens; partial downloads (".part", ".tmp") never
+// match. Implemented with FsHelpers in the firmware and by the native test.
+bool isReadableFile(const std::string& filename);
 
 // An edition is a readable file that starts with `name` (any file when `name`
 // is empty) and carries a date. Anything else in the folder, such as books
 // saved there by hand, is never opened or deleted.
 inline bool isEditionFilename(const std::string& filename, const std::string& name) {
-  return startsWithIgnoreCase(filename, name) && isReadableFile(filename) &&
+  return strncasecmp(filename.c_str(), name.c_str(), name.size()) == 0 && isReadableFile(filename) &&
          datePosition(filename) != std::string::npos;
 }
 

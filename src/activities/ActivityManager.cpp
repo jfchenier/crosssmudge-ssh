@@ -1160,14 +1160,13 @@ void ActivityManager::goToDailyPaper() {
     config = daily_paper::Config{};
     config.keep = 0;
   }
-  const std::string path = daily_paper::newestEdition(config);
+  std::string path = daily_paper::newestEdition(config);
   if (!path.empty()) {
-    LOG_INF("PAPER", "Opening %s", path.c_str());
-    goToReader(path);
+    goToReader(std::move(path));
     return;
   }
   // Nothing to open yet: editions come from a plugin catalog.
-  LOG_INF("PAPER", "No edition in %s; opening Plugins", config.folder.c_str());
+  LOG_INF("PAPER", "No edition yet");
   goToPlugins();
 }
 

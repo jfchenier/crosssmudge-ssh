@@ -2,6 +2,16 @@
 
 #include "DailyPaperEditions.h"
 
+// The firmware uses FsHelpers' checks; the test keeps to the header's
+// dependencies with an equivalent.
+bool daily_paper::isReadableFile(const std::string& filename) {
+  for (const char* ext : {".epub", ".xtc", ".xtch", ".txt", ".md"}) {
+    const size_t len = strlen(ext);
+    if (filename.size() >= len && strcasecmp(filename.c_str() + filename.size() - len, ext) == 0) return true;
+  }
+  return false;
+}
+
 TEST(DailyPaperEditions, FindsTheDateAnywhereInTheName) {
   EXPECT_EQ(daily_paper::datePosition("Dayfold 2026-12-21.epub"), 8u);
   EXPECT_EQ(daily_paper::datePosition("Dayfold _ 2026-12-21 _ Nº 5.epub"), 10u);
