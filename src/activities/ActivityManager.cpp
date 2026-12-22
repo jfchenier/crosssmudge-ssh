@@ -1170,7 +1170,7 @@ void ActivityManager::goToDailyPaper() {
     config = daily_paper::Config{};
     config.keep = 0;
   }
-  const std::string newest = daily_paper::newestEdition(config);
+  std::string newest = daily_paper::newestEdition(config);
 #if CROSSSMUDGE_APP_CAP_PAPER_PLUGIN
   // Without a clock or a plugin to fetch from, any edition will do.
   char today[16];
@@ -1182,7 +1182,7 @@ void ActivityManager::goToDailyPaper() {
   constexpr bool openPlugin = false;
   if (!newest.empty()) {
 #endif
-    goToReader(config.folder + "/" + newest);
+    goToReader(std::move(newest));
     return;
   }
   // Today's edition comes from a plugin catalog.

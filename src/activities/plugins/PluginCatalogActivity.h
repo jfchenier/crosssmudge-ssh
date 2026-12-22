@@ -1,4 +1,5 @@
 #pragma once
+#include <AppCapabilities.h>
 #include <I18n.h>
 
 #include <memory>
@@ -42,12 +43,16 @@ class PluginCatalogActivity final : public CatalogActivity {
   void onEnter() override;
   void loop() override;
   void onExit() override;
+#if CROSSSMUDGE_APP_CAP_PAPER_PLUGIN
   // Opens this plugin's catalog straight away when it is installed (Today's
   // Paper uses it); otherwise the plugin list shows as usual.
   void openPluginOnEnter(std::string name) { openOnEnter = std::move(name); }
 
  private:
   std::string openOnEnter;
+#else
+ private:
+#endif
 #ifdef SIMULATOR
   friend struct PluginCatalogSmokeTest;
 #endif

@@ -40,8 +40,10 @@ bool loadConfig(Config& out) {
       config.folder = value;
     } else if (key == "name") {
       config.name = value;
+#if CROSSSMUDGE_APP_CAP_PAPER_PLUGIN
     } else if (key == "plugin") {
       config.plugin = value;
+#endif
     } else if (key == "keep") {
       const long keep = strtol(value.c_str(), nullptr, 10);
       config.keep = static_cast<uint8_t>(keep < 0 ? 0 : (keep > 60 ? 60 : keep));
@@ -81,7 +83,7 @@ std::string newestEdition(const Config& config) {
     RECENT_BOOKS.removeByPath(path);
     if (Storage.remove(path.c_str())) LOG_INF("PAPER", "Deleted %s", path.c_str());
   }
-  return std::move(names.front());
+  return config.folder + "/" + names.front();
 }
 
 }  // namespace daily_paper
