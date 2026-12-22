@@ -186,6 +186,10 @@ enum UIIcon {
 // Default theme implementation (Classic Theme)
 // Additional themes can inherit from this and override methods as needed
 
+// Button menus never show more than this many rows on one page, however tall
+// the area is. Code that draws over a button menu must use the same limit.
+constexpr int kButtonMenuMaxVisibleItems = 7;
+
 namespace BaseMetrics {
 constexpr ThemeMetrics values = {.batteryWidth = StatusBarMetrics::batteryWidth,
                                  .batteryHeight = StatusBarMetrics::batteryHeight,

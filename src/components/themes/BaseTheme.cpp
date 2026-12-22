@@ -697,7 +697,7 @@ void BaseTheme::drawButtonMenu(GfxRenderer& renderer, Rect rect, int buttonCount
                                const std::function<const char*(int index)>& buttonLabel,
                                const std::function<UIIcon(int index)>& rowIcon) const {
   (void)rowIcon;
-  constexpr int maxVisibleItems = 7;
+  constexpr int maxVisibleItems = kButtonMenuMaxVisibleItems;
   const auto& metrics = UITheme::getInstance().getMetrics();
   const int rowStep = metrics.menuRowHeight + metrics.menuSpacing;
   const int availableHeight = std::max(0, rect.height - metrics.verticalSpacing);
