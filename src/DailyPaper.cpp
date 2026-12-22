@@ -1,106 +1,67 @@
 #include "DailyPaper.h"
 
-#include <ArduinoJson.h>
-#include <HalClock.h>
+#include <FsHelpers.h>
 #include <HalStorage.h>
 #include <Logging.h>
 
-#include <ctime>
+#include <cstdlib>
 #include <vector>
 
-#include "CrossPointSettings.h"
 #include "RecentBooksStore.h"
 #include "util/BookCacheUtils.h"
+#include "util/PluginHttp.h"
 
 namespace daily_paper {
 
 namespace {
-constexpr size_t kMaxConfigBytes = 2048;
 // Folder listings are bounded so a huge folder cannot exhaust the heap.
 constexpr size_t kMaxListedFiles = 64;
-
-bool isHttpUrl(const std::string& url) { return url.rfind("http://", 0) == 0 || url.rfind("https://", 0) == 0; }
-
-// Names become part of a path, so keep them to one plain path component.
-bool isSafeName(const std::string& name) {
-  if (name.empty() || name.size() > 40 || name == "." || name == "..") return false;
-  for (const char c : name) {
-    if (c == '/' || c == '\\' || c == ':' || static_cast<unsigned char>(c) < 0x20) return false;
-  }
-  return true;
-}
 }  // namespace
+
+// The reader's own extension checks, already in the image.
+bool isReadableFile(const std::string& filename) {
+  return FsHelpers::hasEpubExtension(filename) || FsHelpers::hasXtcExtension(filename) ||
+         FsHelpers::hasTxtExtension(filename) || FsHelpers::hasMarkdownExtension(filename);
+}
 
 bool isConfigured() { return Storage.exists(kConfigPath); }
 
 bool loadConfig(Config& out) {
-  if (!Storage.exists(kConfigPath)) {
-    LOG_ERR("PAPER", "No config at %s", kConfigPath);
-    return false;
-  }
-  // The config is a few hundred bytes; a stack buffer would be 2 KB, so read
-  // it into a short-lived heap string instead.
-  const String text = Storage.readFile(kConfigPath);
-  if (text.length() == 0 || text.length() > kMaxConfigBytes) {
-    LOG_ERR("PAPER", "Config is empty or larger than %u bytes", static_cast<unsigned>(kMaxConfigBytes));
-    return false;
-  }
-  JsonDocument doc;
-  if (const auto err = deserializeJson(doc, text)) {
-    LOG_ERR("PAPER", "Config is not valid JSON: %s", err.c_str());
-    return false;
-  }
+  // The config is a flat JSON object, the same shape as a plugin's
+  // config.json, so reuse that reader: the X3/X4 image has no room for
+  // another one.
+  pluginhttp::Headers fields;
+  pluginhttp::loadConfigFile(kConfigPath, fields);
+  if (fields.empty()) return false;
 
   Config config;
-  config.url = doc["url"] | "";
-  if (!isHttpUrl(config.url)) {
-    LOG_ERR("PAPER", "Config needs an http(s) \"url\"");
-    return false;
-  }
-  if (doc["name"].is<const char*>()) config.name = doc["name"].as<const char*>();
-  if (!isSafeName(config.name)) {
-    LOG_ERR("PAPER", "Config \"name\" must be a plain file name");
-    return false;
-  }
-  if (doc["folder"].is<const char*>()) config.folder = doc["folder"].as<const char*>();
-  if (config.folder.empty() || config.folder[0] != '/' || config.folder.find("..") != std::string::npos) {
-    LOG_ERR("PAPER", "Config \"folder\" must be an absolute path");
-    return false;
+  for (const auto& [key, value] : fields) {
+    if (key == "folder") {
+      config.folder = value;
+    } else if (key == "name") {
+      config.name = value;
+#if CROSSSMUDGE_APP_CAP_PAPER_PLUGIN
+    } else if (key == "plugin") {
+      config.plugin = value;
+#endif
+    } else if (key == "keep") {
+      const long keep = strtol(value.c_str(), nullptr, 10);
+      config.keep = static_cast<uint8_t>(keep < 0 ? 0 : (keep > 60 ? 60 : keep));
+    }
   }
   while (config.folder.size() > 1 && config.folder.back() == '/') config.folder.pop_back();
-  if (doc["keep"].is<int>()) {
-    const int keep = doc["keep"].as<int>();
-    config.keep = static_cast<uint8_t>(keep < 0 ? 0 : (keep > 60 ? 60 : keep));
-  }
-  config.username = doc["username"] | "";
-  config.password = doc["password"] | "";
+  if (config.folder.empty() || config.folder[0] != '/' || config.folder.find("..") != std::string::npos) return false;
   out = std::move(config);
   return true;
 }
 
-bool today(Date& out) {
-  uint16_t year = 0;
-  uint8_t month = 0;
-  uint8_t day = 0;
-  uint8_t hour = 0;
-  uint8_t minute = 0;
-  // The RTC runs in UTC (see HalClock::getDateTime); SETTINGS holds the offset.
-  if (halClock.isAvailable() && halClock.getDateTime(year, month, day, hour, minute) &&
-      localDateFromUnix(unixFromUtcFields(year, month, day, hour, minute), SETTINGS.clockUtcOffsetQ, out)) {
-    return true;
-  }
-  return localDateFromUnix(static_cast<int64_t>(time(nullptr)), SETTINGS.clockUtcOffsetQ, out);
-}
-
-void pruneEditions(const Config& config) {
-  if (config.keep == 0) return;
+std::string newestEdition(const Config& config) {
   HalFile dir = Storage.open(config.folder.c_str());
   if (!dir || !dir.isDirectory()) {
     if (dir) dir.close();
-    return;
+    return {};
   }
   std::vector<std::string> names;
-  names.reserve(16);
   char name[128];
   for (HalFile file = dir.openNextFile(); file; file = dir.openNextFile()) {
     const bool isDir = file.isDirectory();
@@ -112,16 +73,17 @@ void pruneEditions(const Config& config) {
   }
   dir.close();
 
-  for (const std::string& filename : editionsToPrune(std::move(names), config.name, config.keep)) {
-    const std::string path = config.folder + "/" + filename;
+  sortEditions(names, config.name);
+  if (names.empty()) return {};
+
+  // Editions beyond the newest `keep`; keep == 0 keeps everything.
+  for (size_t i = config.keep == 0 ? names.size() : config.keep; i < names.size(); ++i) {
+    const std::string path = config.folder + "/" + names[i];
     clearBookCache(path);
     RECENT_BOOKS.removeByPath(path);
-    if (Storage.remove(path.c_str())) {
-      LOG_INF("PAPER", "Deleted old edition %s", path.c_str());
-    } else {
-      LOG_ERR("PAPER", "Could not delete %s", path.c_str());
-    }
+    if (Storage.remove(path.c_str())) LOG_INF("PAPER", "Deleted %s", path.c_str());
   }
+  return config.folder + "/" + names.front();
 }
 
 }  // namespace daily_paper

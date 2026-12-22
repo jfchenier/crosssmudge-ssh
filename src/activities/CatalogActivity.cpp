@@ -209,12 +209,22 @@ HttpDownloader::DownloadError CatalogActivity::downloadFile(const std::string& u
   // uses ESP HTTP and retains its existing, larger handshake reserve.
   const uint32_t minFreeHeap = transport == HttpDownloader::Transport::WOLFSSL ? 40000 : 64 * 1024;
   const uint32_t minMaxAlloc = transport == HttpDownloader::Transport::WOLFSSL ? 20000 : 32 * 1024;
-  if (ESP.getFreeHeap() < minFreeHeap || ESP.getMaxAllocHeap() < minMaxAlloc) {
+#if CONFIG_SPIRAM_USE_MALLOC
+  // With PSRAM, wolfSSL's large buffers come from PSRAM, as for OPDS books.
+  const bool lowHeap = transport != HttpDownloader::Transport::WOLFSSL &&
+                       (ESP.getFreeHeap() < minFreeHeap || ESP.getMaxAllocHeap() < minMaxAlloc);
+#else
+  const bool lowHeap = ESP.getFreeHeap() < minFreeHeap || ESP.getMaxAllocHeap() < minMaxAlloc;
+#endif
+  if (lowHeap) {
     LOG_ERR("CAT", "Low heap for download (%u free, %u max block)", ESP.getFreeHeap(), ESP.getMaxAllocHeap());
     return HttpDownloader::HTTP_ERROR;
   }
   HttpDownloader::DownloadOptions options;
   options.transport = transport;
+#if CONFIG_SPIRAM_USE_MALLOC
+  options.reserveFullRecord = true;  // one full TLS record buffer, as OPDS books use
+#endif
   options.stageAsPart = true;
   options.checkFreeSpace = true;
   options.headers = &headers;
@@ -235,6 +245,17 @@ void CatalogActivity::finishDownload(const HttpDownloader::DownloadError result)
   } else {
     LOG_ERR("CAT", "Download failed: %d", static_cast<int>(result));
     fail(StrId::STR_DOWNLOAD_FAILED);
+#if CROSSSMUDGE_APP_CAP_PLUGIN_HTTP_DETAIL
+    // Say why: the HTTP status, or the failure kind and free memory.
+    char detail[40];
+    const int status = HttpDownloader::lastStatus();
+    if (status > 0 && (status < 200 || status >= 300))
+      snprintf(detail, sizeof(detail), " (HTTP %d)", status);
+    else
+      snprintf(detail, sizeof(detail), " (code %d, %u KB free)", static_cast<int>(result),
+               static_cast<unsigned>(ESP.getFreeHeap() / 1024));
+    errorMessage += detail;
+#endif
   }
 }
 

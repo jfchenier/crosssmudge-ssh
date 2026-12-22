@@ -12,6 +12,7 @@
 #include <Epub.h>
 #include <FontCacheManager.h>
 #include <FsHelpers.h>
+#include <HalClock.h>
 #include <HalPowerManager.h>
 #include <HalStorage.h>
 #include <I18n.h>
@@ -47,7 +48,6 @@
 #include "input/BleKeyboardService.h"
 #include "library/LibraryActivity.h"
 #include "network/CrossPointWebServerActivity.h"
-#include "network/DailyPaperActivity.h"
 #include "network/NearbyBookTransferActivity.h"
 #include "network/NearbyStatsSyncActivity.h"
 #include "network/UsbDriveActivity.h"
@@ -1118,11 +1118,11 @@ void ActivityManager::goToLibrary() {
   replaceActivity(std::move(library));
 }
 
-bool ActivityManager::goToPlugins(const bool networkBootReady) {
+bool ActivityManager::goToPlugins(const bool networkBootReady, const bool openPaperPlugin) {
 #ifndef SIMULATOR
   if (!networkBootReady) {
     // Hub installation and catalog parsing need the same clean heap as OPDS.
-    silentRestartToNetwork(NetworkBootTarget::PLUGINS);
+    silentRestartToNetwork(NetworkBootTarget::PLUGINS, openPaperPlugin ? 1 : 0);
     return true;
   }
 #else
@@ -1133,6 +1133,15 @@ bool ActivityManager::goToPlugins(const bool networkBootReady) {
     LOG_ERR("ACT", "Cannot allocate Plugins activity (free=%u maxAlloc=%u)", ESP.getFreeHeap(), ESP.getMaxAllocHeap());
     return false;
   }
+#if CROSSSMUDGE_APP_CAP_PAPER_PLUGIN
+  if (openPaperPlugin) {
+    daily_paper::Config config;
+    daily_paper::loadConfig(config);
+    plugins->openPluginOnEnter(std::move(config.plugin));
+  }
+#else
+  (void)openPaperPlugin;
+#endif
   replaceActivity(std::move(plugins));
   return true;
 }
@@ -1177,38 +1186,31 @@ bool ActivityManager::goToOpdsServer(const uint32_t serverIndex, const bool netw
   return true;
 }
 
-bool ActivityManager::goToDailyPaper(const bool networkBootReady) {
-#if !CROSSSMUDGE_APP_CAP_DAILY_PAPER
-  (void)networkBootReady;
-  LOG_ERR("ACT", "Today's Paper is not built into this image");
-  return false;
+void ActivityManager::goToDailyPaper() {
+  daily_paper::Config config;
+  if (!daily_paper::loadConfig(config)) {
+    // A broken file keeps the default folder but never deletes anything.
+    config = daily_paper::Config{};
+    config.keep = 0;
+  }
+  std::string newest = daily_paper::newestEdition(config);
+#if CROSSSMUDGE_APP_CAP_PAPER_PLUGIN
+  // Without a clock or a plugin to fetch from, any edition will do.
+  char today[16];
+  const bool openPlugin = !config.plugin.empty();
+  const bool knowToday = openPlugin && halClock.formatDate(today, sizeof(today), SETTINGS.clockUtcOffsetQ,
+                                                           HalClock::YEAR_MONTH_DAY_NUMERIC, '-');
+  if (!newest.empty() && (!knowToday || daily_paper::isFromDay(newest, today))) {
 #else
-  if (!networkBootReady) {
-    daily_paper::Config config;
-    daily_paper::Date date;
-    if (daily_paper::loadConfig(config) && daily_paper::today(date)) {
-      const std::string path = daily_paper::editionPath(config.folder, config.name, date);
-      if (Storage.exists(path.c_str())) {
-        daily_paper::pruneEditions(config);
-        goToReader(path);
-        return true;
-      }
-    }
-#ifndef SIMULATOR
-    silentRestartToNetwork(NetworkBootTarget::DAILY_PAPER);
-    return true;
+  constexpr bool openPlugin = false;
+  if (!newest.empty()) {
 #endif
+    goToReader(std::move(newest));
+    return;
   }
-
-  auto activity = makeUniqueNoThrow<DailyPaperActivity>(renderer, mappedInput);
-  if (!activity) {
-    LOG_ERR("ACT", "OOM: daily paper after minimal boot (free=%u maxAlloc=%u)", ESP.getFreeHeap(),
-            ESP.getMaxAllocHeap());
-    return false;
-  }
-  replaceActivity(std::move(activity));
-  return true;
-#endif
+  // The plugin flow downloads the newest edition and opens it.
+  LOG_INF("PAPER", "No edition for today");
+  goToPlugins(false, openPlugin);
 }
 
 void ActivityManager::goToReader(std::string path, const bool suppressBackRelease, const bool allowFastInitialRefresh,

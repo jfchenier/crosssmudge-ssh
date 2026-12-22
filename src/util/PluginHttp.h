@@ -1,5 +1,6 @@
 #pragma once
 
+#include <AppCapabilities.h>
 #include <ArduinoJson.h>
 #include <WString.h>
 
@@ -86,6 +87,13 @@ int request(freeink::SecureHttpClient* session, const std::string& url, const st
             const std::string& body, const Headers& headers, String& out, size_t maxResponse,
             Headers* responseHeaders = nullptr, const std::function<bool()>& shouldAbort = nullptr,
             uint32_t timeoutMs = 30000);
+
+// Why the last requestToFile() call failed: the HTTP status it got, or one of
+// these when there was none.
+enum : int { FAIL_REQUEST = -1, FAIL_CONNECT = -2, FAIL_TRANSFER = -3 };
+#if CROSSSMUDGE_APP_CAP_PLUGIN_HTTP_DETAIL
+int lastFailure();
+#endif
 
 // Same request, body streamed to a file on SD instead of DRAM.
 int requestToFile(freeink::SecureHttpClient* session, const std::string& url, const std::string& method,

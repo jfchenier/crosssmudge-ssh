@@ -2,13 +2,19 @@
 
 ### Added
 
-- **Today's Paper**: a Home entry that downloads today's edition of a daily EPUB (such as a Dayfold newspaper) from a link set in `/.crosssmudge/daily-paper.json`, opens it right away, and deletes editions older than the number you keep. See `docs/daily-paper.md`.
+- **Today's Paper**: a Home entry that opens today's edition of a newspaper or digest (such as Dayfold) in one press. When today's edition isn't on the card, it connects to Wi-Fi, downloads the newest one through the Dayfold plugin (or another plugin set by `plugin`) and opens it. It also deletes editions older than the number you keep, set in `/.crosssmudge/daily-paper.json`. The X3/X4 image has no room for the download, so there it opens the newest edition already on the card. See `docs/daily-paper.md`.
+- **Dayfold plugin** ([jfchenier/dayfold-crosspoint-plugin](https://github.com/jfchenier/dayfold-crosspoint-plugin)): lists the editions on a Dayfold server through its OPDS feed and downloads them to `/News` from **Home > Plugins**. Its setup card on the web page takes the server address and token, and can turn on Today's Paper.
+- Plugin catalogs follow redirects that stay on the same server, and a failed list or download now shows the HTTP status or an error code (not on the X3/X4 image).
 
 ### Changed
 
 - Rebased CrossSmudge onto CrossInk v2.1.0. The upstream changes are listed under CrossInk v2.1.0, v2.0.0 and v1.6.1 below. The CrossSmudge firmware version is now 2.1.0.
 - **Download Languages** works again: CrossSmudge builds its own language and hyphenation packs, which include its added screens, and publishes them on its docs site under `/languages/`. A new `Language downloads` workflow keeps every build's packs on the `language-assets` branch, so older firmware keeps finding its own.
 - The EPUB chapter list wraps long titles onto up to three lines instead of cutting them off, and in a nested table of contents (such as a newspaper's sections and articles) holding Up or Down jumps between sections. See `docs/reader-features.md`.
+
+### Fixed
+
+- Plugin catalogs and downloads no longer fail with a memory error on readers with PSRAM when internal memory is low but PSRAM is free.
 
 ## [CrossInk v2.1.0] - 2026-12-22
 

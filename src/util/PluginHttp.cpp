@@ -1,5 +1,6 @@
 #include "PluginHttp.h"
 
+#include <AppCapabilities.h>
 #include <FilePublication.h>
 #include <HalStorage.h>
 #include <Logging.h>
@@ -282,17 +283,27 @@ int request(freeink::SecureHttpClient* session, const std::string& url, const st
   return status;
 }
 
+#if CROSSSMUDGE_APP_CAP_PLUGIN_HTTP_DETAIL
+static int lastFailureCode = 0;
+int lastFailure() { return lastFailureCode; }
+#define PHTP_NOTE(code) (lastFailureCode = (code))
+#else
+#define PHTP_NOTE(code) ((void)0)
+#endif
+
 int requestToFile(freeink::SecureHttpClient* session, const std::string& url, const std::string& method,
                   const std::string& body, const Headers& headers, const char* destPath, const size_t maxResponse,
                   const std::function<bool()>& shouldAbort, uint32_t timeoutMs) {
   // Bound the input before encoding, and validate the actual outgoing URL.
   if (url.size() > 2048) {
     LOG_ERR("PHTP", "Plugin URL exceeds request limit");
+    PHTP_NOTE(FAIL_REQUEST);
     return -1;
   }
-  const std::string escapedUrl = escapeUrl(url);
-  if (!validRequest(escapedUrl, method) || !validHeaders(headers)) {
+  std::string currentUrl = escapeUrl(url);
+  if (!validRequest(currentUrl, method) || !validHeaders(headers)) {
     LOG_ERR("PHTP", "Invalid plugin request");
+    PHTP_NOTE(FAIL_REQUEST);
     return -1;
   }
   const uint32_t started = millis();
@@ -302,41 +313,66 @@ int requestToFile(freeink::SecureHttpClient* session, const std::string& url, co
   };
   WifiPowerSaveGuard psGuard;
   freeink::SecureHttpClient tmp;
-  freeink::SecureHttpClient* httpPtr = openClient(session, tmp, escapedUrl, headers, timeoutMs, abort);
-  if (!httpPtr) return -1;
-  freeink::SecureHttpClient& http = *httpPtr;
+  for (int hop = 0;; ++hop) {
+    freeink::SecureHttpClient* httpPtr = openClient(session, tmp, currentUrl, headers, timeoutMs, abort);
+    if (!httpPtr) {
+      PHTP_NOTE(FAIL_CONNECT);
+      return -1;
+    }
+    freeink::SecureHttpClient& http = *httpPtr;
 
-  int status = -1;
-  bool writeOk = true;
-  size_t written = 0;
-  {
-    HalFile file;
-    if (!Storage.openFileForWrite("PHTP", destPath, file)) return -1;
-    status = http.sendRequest(
-        method.c_str(), reinterpret_cast<const uint8_t*>(body.data()), body.size(),
-        [&](const uint8_t* data, size_t len) {
-          if (len > maxResponse - written) {
-            writeOk = false;
-            return false;
-          }
-          if (!FsHelpers::writeAndCheckpoint(file, data, len)) {
-            writeOk = false;
-            return false;
-          }
-          written += len;
-          return true;
-        },
-        abort);
-    writeOk = file.close() && writeOk;
-    // Closed before publishing or removing the destination.
+    int status = -1;
+    bool writeOk = true;
+    size_t written = 0;
+    {
+      HalFile file;
+      if (!Storage.openFileForWrite("PHTP", destPath, file)) {
+        PHTP_NOTE(FAIL_TRANSFER);
+        return -1;
+      }
+      status = http.sendRequest(
+          method.c_str(), reinterpret_cast<const uint8_t*>(body.data()), body.size(),
+          [&](const uint8_t* data, size_t len) {
+            if (len > maxResponse - written) {
+              writeOk = false;
+              return false;
+            }
+            if (!FsHelpers::writeAndCheckpoint(file, data, len)) {
+              writeOk = false;
+              return false;
+            }
+            written += len;
+            return true;
+          },
+          abort);
+      writeOk = file.close() && writeOk;
+      // Closed before publishing or removing the destination.
+    }
+    if (!writeOk || status < 0 || !http.responseComplete()) {
+      LOG_ERR("PHTP", "API request (to file) failed: status=%d writeOk=%d complete=%d %s", status, writeOk,
+              http.responseComplete(), url.c_str());
+      Storage.remove(destPath);
+      PHTP_NOTE(status < 0 ? FAIL_CONNECT : FAIL_TRANSFER);
+      return -1;
+    }
+    PHTP_NOTE(status);
+#if CROSSSMUDGE_APP_CAP_PLUGIN_HTTP_DETAIL
+    // Follow a GET redirect that stays on the same server, as the OPDS
+    // browser does. A hop elsewhere is returned as the 3xx it is.
+    if ((status == 301 || status == 302 || status == 303 || status == 307 || status == 308) && hop < 4 &&
+        method == "GET") {
+      const std::string location = http.getHeader("location");
+      const std::string next = HttpRedirectPolicy::buildRedirectUrl(currentUrl, location);
+      if (!location.empty() && validRequest(next, method) && sameOrigin(currentUrl, next)) {
+        LOG_INF("PHTP", "Following redirect %d", status);
+        currentUrl = next;
+        continue;
+      }
+      LOG_ERR("PHTP", "Redirect %d not followed", status);
+    }
+#endif
+    return status;
   }
-  if (!writeOk || status < 0 || !http.responseComplete()) {
-    LOG_ERR("PHTP", "API request (to file) failed: status=%d writeOk=%d complete=%d %s", status, writeOk,
-            http.responseComplete(), url.c_str());
-    Storage.remove(destPath);
-    return -1;
-  }
-  return status;
 }
 
 bool mintPasswordToken(freeink::SecureHttpClient* session, const std::string& url, const std::string& method,
