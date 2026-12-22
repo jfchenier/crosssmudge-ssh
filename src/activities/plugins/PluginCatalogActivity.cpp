@@ -21,6 +21,10 @@
 #include <XmlListParser.h>
 #include <strings.h>
 
+#if CONFIG_SPIRAM_USE_MALLOC
+#include <esp_heap_caps.h>
+#endif
+
 #include <algorithm>
 #include <array>
 #include <cstdlib>
@@ -857,11 +861,25 @@ bool PluginCatalogActivity::allocateItems(const size_t capacity) {
   // Reserve headroom for the bounded parser captures (24 KB), Expat, row
   // labels and the UI. This is a preflight hint; the array itself is fallible.
   const size_t bytes = capacity * sizeof(Item);
-  if (ESP.getFreeHeap() < bytes + 64 * 1024 || ESP.getMaxAllocHeap() < bytes + 1024 ||
-      !(items = makeUniqueNoThrow<Item[]>(capacity))) {
+#if CONFIG_SPIRAM_USE_MALLOC
+  // On PSRAM boards an array this size comes from PSRAM, so check PSRAM for
+  // it; internal DRAM then only needs room for TLS, Expat and row labels.
+  const bool fits = heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM) >= bytes + 1024
+                        ? ESP.getFreeHeap() >= 40 * 1024
+                        : ESP.getFreeHeap() >= bytes + 64 * 1024 && ESP.getMaxAllocHeap() >= bytes + 1024;
+#else
+  const bool fits = ESP.getFreeHeap() >= bytes + 64 * 1024 && ESP.getMaxAllocHeap() >= bytes + 1024;
+#endif
+  if (!fits || !(items = makeUniqueNoThrow<Item[]>(capacity))) {
     LOG_ERR("PCAT", "Insufficient heap for %u catalog rows (%u bytes; free=%u maxAlloc=%u)",
             static_cast<unsigned>(capacity), static_cast<unsigned>(bytes), ESP.getFreeHeap(), ESP.getMaxAllocHeap());
     fail(StrId::STR_MEMORY_ERROR);
+#if CROSSSMUDGE_APP_CAP_PLUGIN_HTTP_DETAIL
+    char detail[48];
+    snprintf(detail, sizeof(detail), " (%u KB needed, %u KB free)", static_cast<unsigned>(bytes / 1024),
+             static_cast<unsigned>(ESP.getFreeHeap() / 1024));
+    errorMessage += detail;
+#endif
     return false;
   }
   return true;
