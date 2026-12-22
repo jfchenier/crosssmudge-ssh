@@ -1110,11 +1110,15 @@ bool ActivityManager::goToPlugins(const bool networkBootReady, const bool openPa
     LOG_ERR("ACT", "Cannot allocate Plugins activity (free=%u maxAlloc=%u)", ESP.getFreeHeap(), ESP.getMaxAllocHeap());
     return false;
   }
+#if CROSSSMUDGE_APP_CAP_PAPER_PLUGIN
   if (openPaperPlugin) {
     daily_paper::Config config;
     daily_paper::loadConfig(config);
     plugins->openPluginOnEnter(std::move(config.plugin));
   }
+#else
+  (void)openPaperPlugin;
+#endif
   replaceActivity(std::move(plugins));
   return true;
 }
@@ -1167,17 +1171,23 @@ void ActivityManager::goToDailyPaper() {
     config.keep = 0;
   }
   const std::string newest = daily_paper::newestEdition(config);
+#if CROSSSMUDGE_APP_CAP_PAPER_PLUGIN
   // Without a clock or a plugin to fetch from, any edition will do.
   char today[16];
-  const bool knowToday = !config.plugin.empty() && halClock.formatDate(today, sizeof(today), SETTINGS.clockUtcOffsetQ,
-                                                                       HalClock::YEAR_MONTH_DAY_NUMERIC, '-');
+  const bool openPlugin = !config.plugin.empty();
+  const bool knowToday = openPlugin && halClock.formatDate(today, sizeof(today), SETTINGS.clockUtcOffsetQ,
+                                                           HalClock::YEAR_MONTH_DAY_NUMERIC, '-');
   if (!newest.empty() && (!knowToday || daily_paper::isFromDay(newest, today))) {
+#else
+  constexpr bool openPlugin = false;
+  if (!newest.empty()) {
+#endif
     goToReader(config.folder + "/" + newest);
     return;
   }
   // Today's edition comes from a plugin catalog.
   LOG_INF("PAPER", "No edition for today");
-  goToPlugins(false, !config.plugin.empty());
+  goToPlugins(false, openPlugin);
 }
 
 void ActivityManager::goToReader(std::string path, const bool suppressBackRelease, const bool allowFastInitialRefresh,

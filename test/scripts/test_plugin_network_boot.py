@@ -35,6 +35,7 @@ harness = r'''
 #include <utility>
 #include <vector>
 #include "SilentRestart.h"
+#define CROSSSMUDGE_APP_CAP_PAPER_PLUGIN 1
 #define LOG_ERR(...) ((void)0)
 std::vector<std::string> events;
 struct {} renderer;

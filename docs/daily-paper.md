@@ -38,8 +38,10 @@ A **Today's Paper** entry appears at the top of the Home menu once the file exis
    Recent Books entry. Files without a date, other file types and partial downloads are never touched.
 3. When the newest edition carries today's date, it opens. Otherwise the `plugin`'s catalog opens, such as
    **Dayfold**, so you can download today's edition; Back leads to the Plugins list, then Home. Today comes
-   from the clock and the time zone in Settings. On a device without a clock (the X4), or with `"plugin": ""`,
-   the newest edition opens whatever its date, and the catalog opens only when the folder is empty.
+   from the clock and the time zone in Settings. On a device without a clock, or with `"plugin": ""`, the newest
+   edition opens whatever its date, and the catalog opens only when the folder is empty. The X3/X4 (ESP32-C3)
+   image has no room for this shortcut: there the newest edition opens whatever its date, and the Plugins list
+   opens when the folder is empty.
 
 If `daily-paper.json` can't be read or is empty, the newest edition in `/News` still opens, and nothing is
 deleted.

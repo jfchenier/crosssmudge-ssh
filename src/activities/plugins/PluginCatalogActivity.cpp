@@ -1,5 +1,6 @@
 #include "PluginCatalogActivity.h"
 
+#include <AppCapabilities.h>
 #include <AppVersion.h>
 #include <Arduino.h>
 #include <ArduinoJson.h>
@@ -471,6 +472,7 @@ void PluginCatalogActivity::loop() {
   int argument;
   {
     RenderLock lock;
+#if CROSSSMUDGE_APP_CAP_PAPER_PLUGIN
     if (!openOnEnter.empty()) {
       // Same steps as choosing the plugin's row in the picker.
       for (const PluginRef& plugin : installedPlugins) {
@@ -483,6 +485,7 @@ void PluginCatalogActivity::loop() {
       }
       openOnEnter.clear();
     }
+#endif
     UiListActivity::loop();
     work = pendingWork;
     argument = pendingArgument;

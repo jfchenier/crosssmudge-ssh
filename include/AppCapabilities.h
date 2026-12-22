@@ -39,5 +39,13 @@
 #endif
 #endif
 
+// Today's Paper opens its plugin's catalog when today's edition is missing
+// (src/DailyPaper.h). On by default; the ESP32-C3 X3/X4 image has no room left
+// in its OTA app slot, so there Today's Paper opens the newest edition, or the
+// Plugins list when there is none.
+#ifndef CROSSSMUDGE_APP_CAP_PAPER_PLUGIN
+#define CROSSSMUDGE_APP_CAP_PAPER_PLUGIN 1
+#endif
+
 // Every button-only reader uses the full-screen menu and its bounded sample preview.
 #define CROSSINK_APP_READER_SAMPLE_PREVIEW (!CROSSINK_APP_CAP_TOUCH)
