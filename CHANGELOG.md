@@ -8,6 +8,7 @@
 
 - Rebased CrossSmudge onto CrossInk v2.0.0. The upstream changes are listed under CrossInk v2.0.0 and v1.6.1 below. The CrossSmudge firmware version is now 2.0.0.
 - **Download Languages** works again: CrossSmudge builds its own language and hyphenation packs, which include its added screens, and publishes them on its docs site under `/languages/`. A new `Language downloads` workflow keeps every build's packs on the `language-assets` branch, so older firmware keeps finding its own.
+- The EPUB chapter list wraps long titles onto up to three lines instead of cutting them off, and in a nested table of contents (such as a newspaper's sections and articles) holding Up or Down jumps between sections. See `docs/reader-features.md`.
 
 ## [CrossInk v2.0.0] - 2026-11-24
 

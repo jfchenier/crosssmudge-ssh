@@ -28,6 +28,15 @@ class EpubReaderChapterSelectionActivity final : public Activity {
   int visibleRows = 1;
   int topIndex = 0;
   bool initialViewportPending = true;
+  // Decided on the first build from a sample of the TOC (see scanToc()):
+  // give every row as many lines (up to MAX_TITLE_LINES) as the longest
+  // sampled title needs, and make holding Up/Down jump between sections when
+  // the TOC is nested.
+  static constexpr uint8_t MAX_TITLE_LINES = 3;
+  bool tocScanned = false;
+  uint8_t rowLines = 1;
+  bool hasSections = false;
+  int sectionLevel = 1;
   std::array<std::string, CHAPTER_WINDOW_SIZE> labelWindow{};
   std::array<freeink::ui::ListItem, CHAPTER_WINDOW_SIZE> itemWindow{};
 
@@ -35,6 +44,8 @@ class EpubReaderChapterSelectionActivity final : public Activity {
   static void onRowEvent(const freeink::ui::ActionEvent& event, void* user);
   void buildChapterScreen(UiApp::ScreenType& screen);
   void selectChapter();
+  void scanToc(const freeink::ui::DrawTarget& target, const freeink::ui::TextStyle& labelStyle, int labelWidth);
+  static int tocLevelAt(void* ctx, int index);
 
   // Total TOC items count
   int getTotalItems() const;
