@@ -84,10 +84,18 @@ struct Session {
 };
 struct PluginCatalogActivity : CatalogActivity {
   PluginCatalogActivity(decltype(renderer)&, decltype(mappedInput)&, bool) {}
+  std::string openOnEnter;
+  void openPluginOnEnter(std::string name) { openOnEnter = std::move(name); }
   Session session;
   void clearItems() { events.push_back("rows"); }
   void onExit();
 };
+namespace daily_paper {
+struct Config {
+  std::string plugin = "dayfold";
+};
+bool loadConfig(Config&) { return true; }
+}  // namespace daily_paper
 bool failAllocation = false;
 unsigned allocations = 0, restarts = 0;
 NetworkBootTarget destination = NetworkBootTarget::OTA;
@@ -95,7 +103,7 @@ bool silentRestart() { events.push_back("home"); return true; }
 bool silentRestartToNetwork(NetworkBootTarget target, uint32_t payload) {
   ++restarts;
   destination = target;
-  assert(payload == 0);
+  assert(payload == 0 || payload == 1);
   return true;
 }
 template <class T, class... Args>
@@ -106,7 +114,7 @@ std::unique_ptr<T> makeUniqueNoThrow(Args&&... args) {
 }
 struct ActivityManager {
   std::unique_ptr<PluginCatalogActivity> pending;
-  bool goToPlugins(bool networkBootReady = false);
+  bool goToPlugins(bool networkBootReady = false, bool openPaperPlugin = false);
   void replaceActivity(std::unique_ptr<PluginCatalogActivity> activity) {
     pending = std::move(activity);
   }
@@ -114,6 +122,7 @@ struct ActivityManager {
 '''
 
 dispatch = """
+uint32_t snapshotPayload = 0;
 bool resume(NetworkBootTarget target) {
   bool launched = false;
   switch (target) {
@@ -143,6 +152,7 @@ int main() {
   // Execute main.cpp's actual resume case: it must bypass the restart guard.
   assert(resume(NetworkBootTarget::PLUGINS));
   assert(restarts == 0 && allocations == 1 && activityManager.pending);
+  assert(activityManager.pending->openOnEnter.empty());
   activityManager.pending->onExit();
 #ifndef SIMULATOR
   assert((events == std::vector<std::string>{"rows", "tls", "temp", "wifi", "home"}));
@@ -150,6 +160,13 @@ int main() {
   assert((events == std::vector<std::string>{"rows", "tls", "temp", "wifi", "fonts"}));
 #endif
   activityManager.pending.reset();
+  // Today's Paper resumes with payload 1 to open its plugin's catalog.
+  snapshotPayload = 1;
+  assert(resume(NetworkBootTarget::PLUGINS));
+  assert(activityManager.pending && activityManager.pending->openOnEnter == "dayfold");
+  snapshotPayload = 0;
+  activityManager.pending.reset();
+  allocations = 0;
   failAllocation = true;
   // Let setup's existing failure path return Home rather than retry forever.
   assert(!resume(NetworkBootTarget::PLUGINS));

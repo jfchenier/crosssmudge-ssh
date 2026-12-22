@@ -16,6 +16,7 @@
 #include <Epub.h>
 #include <FontCacheManager.h>
 #include <FsHelpers.h>
+#include <HalClock.h>
 #include <HalPowerManager.h>
 #include <HalStorage.h>
 #include <I18n.h>
@@ -1094,11 +1095,11 @@ void ActivityManager::goToLibrary() {
   replaceActivity(std::move(library));
 }
 
-bool ActivityManager::goToPlugins(const bool networkBootReady) {
+bool ActivityManager::goToPlugins(const bool networkBootReady, const bool openPaperPlugin) {
 #ifndef SIMULATOR
   if (!networkBootReady) {
     // Hub installation and catalog parsing need the same clean heap as OPDS.
-    silentRestartToNetwork(NetworkBootTarget::PLUGINS);
+    silentRestartToNetwork(NetworkBootTarget::PLUGINS, openPaperPlugin ? 1 : 0);
     return true;
   }
 #else
@@ -1108,6 +1109,11 @@ bool ActivityManager::goToPlugins(const bool networkBootReady) {
   if (!plugins) {
     LOG_ERR("ACT", "Cannot allocate Plugins activity (free=%u maxAlloc=%u)", ESP.getFreeHeap(), ESP.getMaxAllocHeap());
     return false;
+  }
+  if (openPaperPlugin) {
+    daily_paper::Config config;
+    daily_paper::loadConfig(config);
+    plugins->openPluginOnEnter(std::move(config.plugin));
   }
   replaceActivity(std::move(plugins));
   return true;
@@ -1160,14 +1166,18 @@ void ActivityManager::goToDailyPaper() {
     config = daily_paper::Config{};
     config.keep = 0;
   }
-  std::string path = daily_paper::newestEdition(config);
-  if (!path.empty()) {
-    goToReader(std::move(path));
+  const std::string newest = daily_paper::newestEdition(config);
+  // Without a clock or a plugin to fetch from, any edition will do.
+  char today[16];
+  const bool knowToday = !config.plugin.empty() && halClock.formatDate(today, sizeof(today), SETTINGS.clockUtcOffsetQ,
+                                                                       HalClock::YEAR_MONTH_DAY_NUMERIC, '-');
+  if (!newest.empty() && (!knowToday || daily_paper::isFromDay(newest, today))) {
+    goToReader(config.folder + "/" + newest);
     return;
   }
-  // Nothing to open yet: editions come from a plugin catalog.
-  LOG_INF("PAPER", "No edition yet");
-  goToPlugins();
+  // Today's edition comes from a plugin catalog.
+  LOG_INF("PAPER", "No edition for today");
+  goToPlugins(false, !config.plugin.empty());
 }
 
 void ActivityManager::goToReader(std::string path, const bool suppressBackRelease, const bool allowFastInitialRefresh,

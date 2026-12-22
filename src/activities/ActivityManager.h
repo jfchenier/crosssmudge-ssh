@@ -175,7 +175,7 @@ class ActivityManager {
   void goToFileBrowser(std::string path = {});
   void goToLibrary();
   void goToBrowser();
-  bool goToPlugins(bool networkBootReady = false);
+  bool goToPlugins(bool networkBootReady = false, bool openPaperPlugin = false);
   bool goToOpdsServer(uint32_t serverIndex, bool networkBootReady = false);
   // Today's paper (see DailyPaper.h): opens the newest edition in its folder
   // after deleting old ones, or the Plugins catalog when there is none yet.

@@ -18,6 +18,9 @@ struct Config {
   std::string folder = "/News";
   std::string name;  // Optional file name start; empty means any dated file.
   uint8_t keep = 7;  // Editions to keep, the newest included. 0 keeps everything.
+  // Plugin folder whose catalog opens when today's edition is missing; empty
+  // opens the newest edition whatever its date.
+  std::string plugin = "dayfold";
 };
 
 // True when the config file exists; cheap enough for Home's onEnter().
@@ -29,8 +32,8 @@ bool isConfigured();
 bool loadConfig(Config& out);
 
 // Lists the folder, deletes editions beyond config.keep (with their reader
-// cache and Recent Books entry), and returns the newest edition's path, or an
-// empty string when the folder holds none.
+// cache and Recent Books entry), and returns the newest edition's file name,
+// or an empty string when the folder holds none.
 std::string newestEdition(const Config& config);
 
 }  // namespace daily_paper

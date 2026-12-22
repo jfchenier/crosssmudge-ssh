@@ -51,3 +51,9 @@ TEST(DailyPaperEditions, EmptyNameMatchesAnyDatedFile) {
   EXPECT_EQ(files[0], "a 2026-01-03.xtc");
   EXPECT_EQ(files[2], "z 2025-12-31.epub");
 }
+
+TEST(DailyPaperEditions, TellsTodaysEdition) {
+  EXPECT_TRUE(daily_paper::isFromDay("Dayfold _ 2026-12-21 _ Nº 5.epub", "2026-12-21"));
+  EXPECT_FALSE(daily_paper::isFromDay("Dayfold _ 2026-12-20 _ Nº 4.epub", "2026-12-21"));
+  EXPECT_FALSE(daily_paper::isFromDay("Dayfold Special.epub", "2026-12-21"));
+}

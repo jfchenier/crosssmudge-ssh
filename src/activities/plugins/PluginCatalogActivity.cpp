@@ -471,6 +471,18 @@ void PluginCatalogActivity::loop() {
   int argument;
   {
     RenderLock lock;
+    if (!openOnEnter.empty()) {
+      // Same steps as choosing the plugin's row in the picker.
+      for (const PluginRef& plugin : installedPlugins) {
+        if (plugin.name != openOnEnter || plugin.deviceKind != PluginLocations::DeviceKind::Catalog) continue;
+        pickerReturnName = plugin.name;
+        manifestPath = plugin.manifestPath;
+        catalogTitle = plugin.title;
+        enterCatalog();
+        break;
+      }
+      openOnEnter.clear();
+    }
     UiListActivity::loop();
     work = pendingWork;
     argument = pendingArgument;

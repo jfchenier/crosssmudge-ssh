@@ -47,6 +47,12 @@ inline bool isEditionFilename(const std::string& filename, const std::string& na
          datePosition(filename) != std::string::npos;
 }
 
+// True when the file name carries `day` ("YYYY-MM-DD") as its date.
+inline bool isFromDay(const std::string& filename, const char* day) {
+  const size_t pos = datePosition(filename);
+  return pos != std::string::npos && filename.compare(pos, 10, day) == 0;
+}
+
 // True when `a` is a newer edition than `b`: by date, then by name for two
 // files of the same day.
 inline bool isNewer(const std::string& a, const std::string& b) {
