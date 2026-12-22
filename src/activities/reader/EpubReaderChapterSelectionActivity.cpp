@@ -22,8 +22,27 @@ constexpr fui::ActionId ACTION_ROW = 1;
 // TOC entries sampled to choose the row layout. Each read is an SD seek, so a
 // huge TOC is judged by its start rather than read in full.
 constexpr int TOC_SCAN_LIMIT = 128;
-constexpr size_t INDENT_SPACES_PER_LEVEL = 2;
+// Nested entries are indented by the width of this text per level below the
+// top one.
+constexpr const char* INDENT_PER_LEVEL = "  ";
+// Hard cap on the indent width, which sizes BLANK_INDENT below.
+constexpr int MAX_INDENT_PX = 128;
+// An all-blank 1-pixel-tall bitmap, given as a row's icon so the list moves
+// the whole label block right by the icon's width. That indents every
+// wrapped line, which leading spaces in the label cannot do.
+constexpr uint8_t BLANK_INDENT[MAX_INDENT_PX / 8] = {};
+
+int indentWidthPx(const fui::DrawTarget& target, const fui::TextStyle& labelStyle, const int level) {
+  if (level <= 1) return 0;
+  int perLevel = target.measureText(labelStyle.font, INDENT_PER_LEVEL, labelStyle).width;
+  const int lineHeight = target.lineHeight(labelStyle.font);
+  if (perLevel <= 0) perLevel = lineHeight / 2;
+  // The list draws an icon as a square, so an indent wider than one line of
+  // text would make that row taller than the rest. Deeper levels stop
+  // indenting further at that width.
+  return std::min({(level - 1) * perLevel, lineHeight, MAX_INDENT_PX});
 }
+}  // namespace
 
 EpubReaderChapterSelectionActivity::EpubReaderChapterSelectionActivity(GfxRenderer& renderer,
                                                                        MappedInputManager& mappedInput,
@@ -178,6 +197,10 @@ void EpubReaderChapterSelectionActivity::buildChapterScreen(UiApp::ScreenType& s
   FilenameUiFontScope fonts(uiTarget, renderer);
   fui::ListProps props;
   props.labelText = screen.theme().bodyText;
+  // Indent spacers (see BLANK_INDENT) sit flush against the label, and each
+  // row's spacer width is its own indent.
+  props.textGap = 0;
+  props.iconSize = 0;
   if (!tocScanned) {
     const int sideSpace = 2 * (metrics.listInset + metrics.listSidePadding) + metrics.listScrollWidth;
     scanToc(screen.target(), props.labelText, screen.body().width - sideSpace);
@@ -202,14 +225,16 @@ void EpubReaderChapterSelectionActivity::buildChapterScreen(UiApp::ScreenType& s
       std::min({static_cast<size_t>(visibleRows), CHAPTER_WINDOW_SIZE, static_cast<size_t>(totalItems - topIndex)});
   for (size_t i = 0; i < drawCount; ++i) {
     const auto item = epub->getTocItem(topIndex + static_cast<int>(i));
-    const size_t indent = item.level > 0 ? static_cast<size_t>(item.level - 1) * INDENT_SPACES_PER_LEVEL : 0;
-    labelWindow[i].clear();
-    // Wrapped labels drop leading spaces, so indent wrapped rows with
-    // no-break spaces to keep articles visibly nested under their section.
-    for (size_t s = 0; s < indent; ++s) labelWindow[i] += rowLines > 1 ? "\u00A0" : " ";
-    labelWindow[i] += item.title;
+    labelWindow[i] = item.title;
     itemWindow[i] = fui::ListItem{};
     itemWindow[i].label = labelWindow[i].c_str();
+    const int indent = indentWidthPx(screen.target(), props.labelText, item.level);
+    if (indent > 0) {
+      itemWindow[i].icon.data = BLANK_INDENT;
+      itemWindow[i].icon.width = static_cast<uint16_t>(indent);
+      itemWindow[i].icon.height = 1;
+      itemWindow[i].icon.progmem = false;
+    }
     itemWindow[i].actionValue = static_cast<int16_t>(topIndex + static_cast<int>(i));
   }
 
@@ -240,23 +265,20 @@ void EpubReaderChapterSelectionActivity::scanToc(const fui::DrawTarget& target, 
     if (minLevel == 0 || level < minLevel) minLevel = level;
     if (level > maxLevel) maxLevel = level;
     if (rowLines < MAX_TITLE_LINES) {
-      // Indent spaces are part of the label, so measure them too.
-      const size_t indent = static_cast<size_t>(level - 1) * INDENT_SPACES_PER_LEVEL;
-      std::string label(indent, ' ');
-      label += item.title;
-      if (target.measureText(labelStyle.font, label.c_str(), labelStyle).width > labelWidth) {
-        // Count the lines it wraps to, capped at MAX_TITLE_LINES. Wrapped rows
-        // indent with no-break spaces (see buildChapterScreen), so measure
-        // that form: wrapping would drop plain leading spaces.
-        label.clear();
-        for (size_t s = 0; s < indent; ++s) label += "\u00A0";
-        label += item.title;
+      // The indent narrows every line of a nested entry, so measure against
+      // what is left of the row.
+      const int width = labelWidth - indentWidthPx(target, labelStyle, level);
+      const std::string& label = item.title;
+      if (target.measureText(labelStyle.font, label.c_str(), labelStyle).width > width) {
+        // Count the lines it wraps to, capped at MAX_TITLE_LINES.
         fui::TextStyle wrapped = labelStyle;
         wrapped.maxLines = MAX_TITLE_LINES;
         const int lineHeight = target.lineHeight(labelStyle.font);
-        const int lines = lineHeight > 0
-                              ? fui::measureWrappedText(target, label.c_str(), wrapped, labelWidth).height / lineHeight
-                              : MAX_TITLE_LINES;
+        const int lines =
+            lineHeight > 0
+                ? fui::measureWrappedText(target, label.c_str(), wrapped, static_cast<int16_t>(width)).height /
+                      lineHeight
+                : MAX_TITLE_LINES;
         rowLines = static_cast<uint8_t>(std::clamp(lines, 2, static_cast<int>(MAX_TITLE_LINES)));
       }
     }
