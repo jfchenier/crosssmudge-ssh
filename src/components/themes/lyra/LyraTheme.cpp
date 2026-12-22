@@ -643,9 +643,11 @@ void LyraTheme::drawButtonMenu(GfxRenderer& renderer, Rect rect, int buttonCount
                                const std::function<UIIcon(int index)>& rowIcon) const {
   const auto& menuMetrics = UITheme::getInstance().getMetrics();
 
-  constexpr int maxVisibleItems = 7;
+  // CrossSmudge shows as many rows as fit (12 on the X4 Classic), not
+  // CrossInk 2.0.0's 7-row cap. ApplicationsActivity's icon overlay uses the
+  // same formula through lyraButtonMenuPageItems().
   const int rowStep = menuMetrics.menuRowHeight + menuMetrics.menuSpacing;
-  const int pageItems = std::clamp((rect.height + menuMetrics.menuSpacing) / rowStep, 1, maxVisibleItems);
+  const int pageItems = lyraButtonMenuPageItems(rect.height, menuMetrics);
   const int totalPages = (buttonCount + pageItems - 1) / pageItems;
 
   if (totalPages > 1) {

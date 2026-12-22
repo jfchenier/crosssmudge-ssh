@@ -39,12 +39,5 @@
 #endif
 #endif
 
-// Today's Paper (src/DailyPaper.h). On by default; the ESP32-C3 X3/X4 image
-// turns it off because that image has no room left in its OTA app slot (the
-// slim version without downloads is still about 800 B over).
-#ifndef CROSSSMUDGE_APP_CAP_DAILY_PAPER
-#define CROSSSMUDGE_APP_CAP_DAILY_PAPER 1
-#endif
-
 // Every button-only reader uses the full-screen menu and its bounded sample preview.
 #define CROSSINK_APP_READER_SAMPLE_PREVIEW (!CROSSINK_APP_CAP_TOUCH)

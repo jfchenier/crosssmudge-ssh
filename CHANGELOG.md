@@ -2,12 +2,13 @@
 
 ### Added
 
-- **Today's Paper**: a Home entry that opens the newest dated edition in a folder (such as a Dayfold newspaper) and deletes editions older than the number you keep, set in `/.crosssmudge/daily-paper.json`. It downloads nothing itself. It is still left out of the X3/X4 (ESP32-C3) image, which has no room for it. See `docs/daily-paper.md`.
+- **Today's Paper**: a Home entry that opens the newest dated edition in a folder (such as a Dayfold newspaper) and deletes editions older than the number you keep, set in `/.crosssmudge/daily-paper.json`. It downloads nothing itself, so it fits on the X3/X4 image again. See `docs/daily-paper.md`.
 - **Dayfold plugin** (`plugins/dayfold.crosspoint-plugin/`): lists the editions on a Dayfold server through its OPDS feed and downloads them to `/News` from **Home > Plugins**, with a setup card on the web page for the server address and token.
 
 ### Changed
 
 - Rebased CrossSmudge onto CrossInk v2.0.0. The upstream changes are listed under CrossInk v2.0.0 and v1.6.1 below. The CrossSmudge firmware version is now 2.0.0.
+- **Download Languages** works again: CrossSmudge builds its own language and hyphenation packs, which include its added screens, and publishes them on its docs site under `/languages/`. A new `Language downloads` workflow keeps every build's packs on the `language-assets` branch, so older firmware keeps finding its own.
 
 ## [CrossInk v2.0.0] - 2026-11-24
 

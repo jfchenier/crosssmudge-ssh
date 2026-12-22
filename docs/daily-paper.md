@@ -7,9 +7,6 @@ Today's Paper downloads nothing itself. Editions reach the card through a plugin
 Dayfold plugin below, or by copying files to the folder. Any service that a plugin catalog can list works
 the same way.
 
-Today's Paper is built into the X4 Classic, X4 Pro and other ESP32-S3 images. The X3/X4 (ESP32-C3) image
-leaves it out because it has no room left; the Dayfold plugin works there too.
-
 ## Set it up
 
 Create `/.crosssmudge/daily-paper.json` on the SD card:
