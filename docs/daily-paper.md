@@ -4,7 +4,7 @@ One Home entry that opens the newest edition of a newspaper or digest, such as a
 [Dayfold](https://github.com/JonathanLemes/dayfold) edition, and deletes old ones.
 
 Today's Paper downloads nothing itself. Editions reach the card through a plugin catalog, such as the
-Dayfold plugin below, or by copying files to the folder. Any service that a plugin catalog can list works
+[Dayfold plugin](https://github.com/jfchenier/dayfold-crosspoint-plugin) below, or by copying files to the folder. Any service that a plugin catalog can list works
 the same way.
 
 ## Set it up
@@ -42,11 +42,12 @@ deleted.
 
 ## Dayfold plugin
 
-`plugins/dayfold.crosspoint-plugin/` in this repository lists the editions on your Dayfold server through
-its OPDS feed (`/opds`, the last 30 editions) and downloads the one you pick to `/News`.
+The [Dayfold plugin](https://github.com/jfchenier/dayfold-crosspoint-plugin) lists the editions on your Dayfold
+server through its OPDS feed (`/opds`, the last 30 editions) and downloads the one you pick to `/News`.
 
 1. Enable **Settings > System > Plugins**.
-2. Copy the contents of `plugins/dayfold.crosspoint-plugin/` to `/plugins/dayfold/` on the SD card.
+2. Install **Dayfold** from **Home > Plugins > Plugin Hub**, or copy the contents of the repo's
+   `dayfold.crosspoint-plugin/` folder to `/plugins/dayfold/` on the SD card.
 3. Open **Home > File Transfer > Join a Network**, open the reader's address in a browser, and fill in the
    **Dayfold** card on the Settings page: your server address (for example `https://dayfold.example.com`),
    the feed token from Dayfold's Distribution settings, and the download folder.

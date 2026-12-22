@@ -3,7 +3,7 @@
 ### Added
 
 - **Today's Paper**: a Home entry that opens the newest dated edition in a folder (such as a Dayfold newspaper) and deletes editions older than the number you keep, set in `/.crosssmudge/daily-paper.json`. It downloads nothing itself, so it fits on the X3/X4 image again. See `docs/daily-paper.md`.
-- **Dayfold plugin** (`plugins/dayfold.crosspoint-plugin/`): lists the editions on a Dayfold server through its OPDS feed and downloads them to `/News` from **Home > Plugins**, with a setup card on the web page for the server address and token.
+- **Dayfold plugin** ([jfchenier/dayfold-crosspoint-plugin](https://github.com/jfchenier/dayfold-crosspoint-plugin)): lists the editions on a Dayfold server through its OPDS feed and downloads them to `/News` from **Home > Plugins**, with a setup card on the web page for the server address and token.
 
 ### Changed
 

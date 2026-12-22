@@ -7,7 +7,7 @@
 
 // "Today's paper": one Home entry that opens the newest dated edition in a
 // folder and deletes old ones. It downloads nothing itself: editions arrive
-// through a plugin catalog (such as the Dayfold plugin in plugins/) or by
+// through a plugin catalog (such as jfchenier/dayfold-crosspoint-plugin) or by
 // copying files to the card. Configured on the SD card; see
 // docs/daily-paper.md.
 namespace daily_paper {
