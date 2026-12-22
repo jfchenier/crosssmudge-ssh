@@ -8,7 +8,6 @@
 #include <FontCacheManager.h>
 #include <FreeInkUIIcon.h>
 #include <GfxRenderer.h>
-#include <HalClock.h>
 #include <HalStorage.h>
 #include <I18n.h>
 #include <JsonListParser.h>
@@ -36,6 +35,7 @@
 
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
+#include "DailyPaper.h"
 #include "MappedInputManager.h"
 #include "SdCardFontSystem.h"
 #include "SilentRestart.h"
@@ -469,8 +469,78 @@ void PluginCatalogActivity::onEnter() {
   RenderLock lock;
   CatalogActivity::onEnter();
   sdFontSystem.releaseForNetwork(renderer);
+#if CROSSSMUDGE_APP_CAP_PAPER_PLUGIN
+  if (!openOnEnter.empty() && openPaperCatalog()) return;
+#endif
   enterPluginPicker();
 }
+
+#if CROSSSMUDGE_APP_CAP_PAPER_PLUGIN
+bool PluginCatalogActivity::openPaperCatalog() {
+  const std::string name = std::move(openOnEnter);
+  openOnEnter.clear();
+  for (const PluginRef& plugin : discoverPlugins()) {
+    if (plugin.name != name || plugin.deviceKind != PluginLocations::DeviceKind::Catalog) continue;
+    paperMode = true;
+    pickerReturnName = plugin.name;
+    manifestPath = plugin.manifestPath;
+    catalogTitle = tr(STR_TODAYS_PAPER);
+    enterCatalog();
+    return true;
+  }
+  LOG_ERR("PAPER", "Plugin %s is not installed", name.c_str());
+  return false;
+}
+
+// Picks the newest row by the YYYY-MM-DD in its title (or id). A copy already
+// in the paper's folder opens as is; otherwise the row downloads, then opens.
+bool PluginCatalogActivity::pickPaperEdition() {
+  int best = -1;
+  std::string bestDay;
+  for (size_t i = 0; i < itemCount; ++i) {
+    if (items[i].isDir) continue;
+    const std::string* text = &items[i].title;
+    size_t pos = daily_paper::datePosition(*text);
+    if (pos == std::string::npos) {
+      text = &items[i].id;
+      pos = daily_paper::datePosition(*text);
+    }
+    if (pos == std::string::npos) continue;
+    std::string day = text->substr(pos, 10);
+    if (day > bestDay) {
+      bestDay = std::move(day);
+      best = static_cast<int>(i);
+    }
+  }
+  if (best < 0) {
+    LOG_ERR("PAPER", "No dated edition in the catalog");
+    return false;
+  }
+  daily_paper::Config config;
+  if (!daily_paper::loadConfig(config)) {
+    config = daily_paper::Config{};
+    config.keep = 0;
+  }
+  const std::string local = daily_paper::newestEdition(config);
+  if (!local.empty() && daily_paper::isFromDay(local, bestDay.c_str())) {
+    openPaper(local);
+    return true;
+  }
+  LOG_INF("PAPER", "Downloading the %s edition", bestDay.c_str());
+  downloadItem(best);
+  return true;
+}
+
+void PluginCatalogActivity::openPaper(const std::string& path) {
+  // Reading needs the normal boot's heap, so restart into the reader.
+  LOG_INF("PAPER", "Opening %s", path.c_str());
+  APP_STATE.openEpubPath = path;
+  if (APP_STATE.saveToFile() && silentRestartToReader()) return;
+  LOG_ERR("PAPER", "Restart into the reader failed; opening it here");
+  APP_STATE.openEpubPath.clear();
+  activityManager.goToReader(path);
+}
+#endif
 
 // Input and view state share RenderLock. Network work is queued by input
 // callbacks so the loading screen can finish before any blocking I/O begins.
@@ -479,24 +549,6 @@ void PluginCatalogActivity::loop() {
   int argument;
   {
     RenderLock lock;
-#if CROSSSMUDGE_APP_CAP_PAPER_PLUGIN
-    if (!openOnEnter.empty()) {
-      // Same steps as choosing the plugin's row in the picker.
-      for (const PluginRef& plugin : installedPlugins) {
-        if (plugin.name != openOnEnter || plugin.deviceKind != PluginLocations::DeviceKind::Catalog) continue;
-        pickerReturnName = plugin.name;
-        manifestPath = plugin.manifestPath;
-        catalogTitle = plugin.title;
-        if (!halClock.formatDate(autoPickDay, sizeof(autoPickDay), SETTINGS.clockUtcOffsetQ,
-                                 HalClock::YEAR_MONTH_DAY_NUMERIC, '-')) {
-          autoPickDay[0] = '\0';
-        }
-        enterCatalog();
-        break;
-      }
-      openOnEnter.clear();
-    }
-#endif
     UiListActivity::loop();
     work = pendingWork;
     argument = pendingArgument;
@@ -674,7 +726,15 @@ void PluginCatalogActivity::enterCatalog() {
 // Leaving the open catalog (Back at its root, or Back out of an error /
 // sign-in screen): return to the plugin picker. Wi-Fi stays up so the next
 // pick connects instantly; onExit tears it down when the activity ends.
-void PluginCatalogActivity::exitCatalog() { enterPluginPicker(); }
+void PluginCatalogActivity::exitCatalog() {
+#if CROSSSMUDGE_APP_CAP_PAPER_PLUGIN
+  if (paperMode) {
+    activityManager.goHome();
+    return;
+  }
+#endif
+  enterPluginPicker();
+}
 
 void PluginCatalogActivity::resetBrowse() {
   clearItems();
@@ -968,20 +1028,13 @@ plugincatalogpaging::Paging PluginCatalogActivity::browsePaging() const {
 void PluginCatalogActivity::fetchPageNow(const int newPage) {
   if (!manifest.isXmlList()) page = newPage;
   if (!fetchBrowseResponse() || !parseBrowseResponse()) return;
+#if CROSSSMUDGE_APP_CAP_PAPER_PLUGIN
+  // Today's Paper skips the list; with no dated row the list shows instead.
+  if (paperMode && pickPaperEdition()) return;
+#endif
   nav.reset();
   state = State::BROWSING;
   requestUpdate();
-#if CROSSSMUDGE_APP_CAP_PAPER_PLUGIN
-  // Today's Paper: fetch today's edition straight away. Rows are sorted by
-  // title, so the last match is the latest issue of the day.
-  if (autoPickDay[0] != '\0') {
-    for (size_t i = 0; i < itemCount; ++i) {
-      if (!items[i].isDir && daily_paper::isFromDay(items[i].title, autoPickDay)) autoPickIndex = static_cast<int>(i);
-    }
-    autoPickDay[0] = '\0';
-    if (autoPickIndex >= 0) downloadItem(autoPickIndex);
-  }
-#endif
 }
 
 bool PluginCatalogActivity::parseBrowseResponse() {
@@ -1178,13 +1231,12 @@ void PluginCatalogActivity::downloadItemNow(const int itemIndex) {
   requestUpdateAndWait();
   const auto result = manifest.isBundle() && !item.files.empty() ? downloadBundle(item) : downloadBook(item);
 #if CROSSSMUDGE_APP_CAP_PAPER_PLUGIN
-  if (itemIndex == autoPickIndex && result == HttpDownloader::OK && !lastDownloadPath.empty()) {
-    // Reading needs the normal boot's heap, so restart into the reader.
-    LOG_INF("PAPER", "Opening %s", lastDownloadPath.c_str());
-    APP_STATE.openEpubPath = lastDownloadPath;
-    if (APP_STATE.saveToFile() && silentRestartToReader()) return;
+  if (paperMode && result == HttpDownloader::OK && !lastDownloadPath.empty()) {
+    session.reset();
+    RenderLock lock;
+    openPaper(lastDownloadPath);
+    return;
   }
-  autoPickIndex = -1;
 #endif
   session.reset();
   item = {};
@@ -1197,6 +1249,12 @@ void PluginCatalogActivity::downloadItemNow(const int itemIndex) {
 }
 
 void PluginCatalogActivity::downloadFinished(const bool cancelled) {
+#if CROSSSMUDGE_APP_CAP_PAPER_PLUGIN
+  if (paperMode && cancelled) {
+    activityManager.goHome();
+    return;
+  }
+#endif
   state = cancelled ? State::BROWSING : State::DONE;
   requestUpdate();
 }

@@ -44,16 +44,17 @@ class PluginCatalogActivity final : public CatalogActivity {
   void loop() override;
   void onExit() override;
 #if CROSSSMUDGE_APP_CAP_PAPER_PLUGIN
-  // Opens this plugin's catalog straight away when it is installed (Today's
-  // Paper uses it); otherwise the plugin list shows as usual. When the clock
-  // is set, today's edition is then downloaded and opened without a tap.
+  // Today's Paper: fetches this plugin's newest edition and opens it in the
+  // reader, showing only progress. Without the plugin, the list shows.
   void openPluginOnEnter(std::string name) { openOnEnter = std::move(name); }
 
  private:
   std::string openOnEnter;
-  char autoPickDay[12] = {};     // YYYY-MM-DD of the edition to fetch, or empty
-  int autoPickIndex = -1;        // the row being fetched for Today's Paper
+  bool paperMode = false;        // no plugin list; Back goes Home
   std::string lastDownloadPath;  // where downloadBook() saved the file
+  bool openPaperCatalog();
+  bool pickPaperEdition();
+  void openPaper(const std::string& path);
 #else
  private:
 #endif
