@@ -8,6 +8,7 @@
 #include <FontCacheManager.h>
 #include <FreeInkUIIcon.h>
 #include <GfxRenderer.h>
+#include <HalClock.h>
 #include <HalStorage.h>
 #include <I18n.h>
 #include <JsonListParser.h>
@@ -34,6 +35,7 @@
 #include <type_traits>
 
 #include "CrossPointSettings.h"
+#include "CrossPointState.h"
 #include "MappedInputManager.h"
 #include "SdCardFontSystem.h"
 #include "SilentRestart.h"
@@ -46,6 +48,7 @@
 #include "network/HttpDownloader.h"
 #include "network/ProtectedPaths.h"
 #include "util/BookCacheUtils.h"
+#include "util/DailyPaperEditions.h"
 #include "util/FirmwareIdentity.h"
 #include "util/PluginBundle.h"
 #include "util/PluginEvents.h"
@@ -484,6 +487,10 @@ void PluginCatalogActivity::loop() {
         pickerReturnName = plugin.name;
         manifestPath = plugin.manifestPath;
         catalogTitle = plugin.title;
+        if (!halClock.formatDate(autoPickDay, sizeof(autoPickDay), SETTINGS.clockUtcOffsetQ,
+                                 HalClock::YEAR_MONTH_DAY_NUMERIC, '-')) {
+          autoPickDay[0] = '\0';
+        }
         enterCatalog();
         break;
       }
@@ -964,6 +971,17 @@ void PluginCatalogActivity::fetchPageNow(const int newPage) {
   nav.reset();
   state = State::BROWSING;
   requestUpdate();
+#if CROSSSMUDGE_APP_CAP_PAPER_PLUGIN
+  // Today's Paper: fetch today's edition straight away. Rows are sorted by
+  // title, so the last match is the latest issue of the day.
+  if (autoPickDay[0] != '\0') {
+    for (size_t i = 0; i < itemCount; ++i) {
+      if (!items[i].isDir && daily_paper::isFromDay(items[i].title, autoPickDay)) autoPickIndex = static_cast<int>(i);
+    }
+    autoPickDay[0] = '\0';
+    if (autoPickIndex >= 0) downloadItem(autoPickIndex);
+  }
+#endif
 }
 
 bool PluginCatalogActivity::parseBrowseResponse() {
@@ -1159,6 +1177,15 @@ void PluginCatalogActivity::downloadItemNow(const int itemIndex) {
   }
   requestUpdateAndWait();
   const auto result = manifest.isBundle() && !item.files.empty() ? downloadBundle(item) : downloadBook(item);
+#if CROSSSMUDGE_APP_CAP_PAPER_PLUGIN
+  if (itemIndex == autoPickIndex && result == HttpDownloader::OK && !lastDownloadPath.empty()) {
+    // Reading needs the normal boot's heap, so restart into the reader.
+    LOG_INF("PAPER", "Opening %s", lastDownloadPath.c_str());
+    APP_STATE.openEpubPath = lastDownloadPath;
+    if (APP_STATE.saveToFile() && silentRestartToReader()) return;
+  }
+  autoPickIndex = -1;
+#endif
   session.reset();
   item = {};
   RenderLock lock;
@@ -1304,6 +1331,9 @@ HttpDownloader::DownloadError PluginCatalogActivity::downloadBook(const Item& it
     result = fetchFile();
   }
   if (result != HttpDownloader::OK) return result;
+#if CROSSSMUDGE_APP_CAP_PAPER_PLUGIN
+  lastDownloadPath = dest;
+#endif
   clearBookCache(dest);
   if (library::fileTypeFor(dest)) library::invalidateLibraryIndex();
 
