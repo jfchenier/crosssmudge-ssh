@@ -18,10 +18,12 @@
 #include "network/HttpDownloader.h"
 #include "util/StringUtils.h"
 
-// Deployment configuration is deliberately empty until official endpoints have
-// been approved and qualified. Catalog data cannot select a host or redirect.
+// CrossSmudge publishes its own language and hyphenation packs to its docs
+// site (.github/workflows/language-assets.yml); CrossInk's host only carries
+// packs for CrossInk's strings. CROSSINK_ASSET_BASE_URL still overrides this at
+// build time. Catalog data cannot select a host or redirect.
 #ifndef ASSET_DOWNLOAD_BASE_URL
-#define ASSET_DOWNLOAD_BASE_URL ""
+#define ASSET_DOWNLOAD_BASE_URL "https://jfchenier.github.io/crosssmudge-ssh/languages/"
 #endif
 #ifndef ASSET_CATALOG_BASE_URL
 #define ASSET_CATALOG_BASE_URL ASSET_DOWNLOAD_BASE_URL
