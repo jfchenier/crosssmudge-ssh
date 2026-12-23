@@ -35,8 +35,13 @@ bool isConfigured();
 // anything.
 bool loadConfig(Config& out);
 
+#if CROSSSMUDGE_APP_CAP_PAPER_PLUGIN
+// Remembers a downloaded edition. Without config.name, only these are deleted.
+void recordDownload(const std::string& path);
+#endif
+
 // Lists the folder, deletes editions beyond config.keep (with their reader
-// cache and Recent Books entry), and returns the newest edition's path, or an
+// cache and Recent Books entry; see collectEdition()), and returns the newest edition's path, or an
 // empty string when the folder holds none.
 std::string newestEdition(const Config& config);
 

@@ -1318,6 +1318,7 @@ void PluginCatalogActivity::downloadItemNow(const int itemIndex) {
   if (paperMode && result == HttpDownloader::OK && !lastDownloadPath.empty()) {
     session.reset();
     RenderLock lock;
+    daily_paper::recordDownload(lastDownloadPath);
     openPaper(lastDownloadPath);
     return;
   }

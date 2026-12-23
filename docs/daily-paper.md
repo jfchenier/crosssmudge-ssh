@@ -30,7 +30,7 @@ With the Dayfold plugin, keep **Today's Paper** ticked on its card when you save
 | --- | --- | --- |
 | `folder` | `/News` | Where editions are kept. Use the same folder the plugin downloads to. |
 | `name` | none | Optional start of the file names to use, case ignored. Without it, every dated file in the folder counts. If you set it, it must match the start of the titles in the plugin's catalog, or downloaded editions aren't found again. |
-| `keep` | `7` | Editions to keep, the newest included. `0` keeps them all. |
+| `keep` | `7` | Editions to keep, the newest included. `0` keeps them all. Without `name`, only editions that Today's Paper downloaded itself count and are deleted. On the X3/X4, which can't download, `keep` therefore needs `name`. |
 | `plugin` | `dayfold` | Plugin that downloads the newest edition when today's isn't on the card. `""` never downloads: the newest edition on the card opens whatever its date. |
 
 A **Today's Paper** entry appears at the top of the Home menu once the file exists. An older file with
@@ -41,7 +41,10 @@ A **Today's Paper** entry appears at the top of the Home menu once the file exis
 1. The folder is checked for editions: EPUB, XTC, TXT or Markdown files whose name starts with `name`
    and contains a date written `YYYY-MM-DD`, such as `Dayfold _ 2026-12-21 _ Nº 5.epub`.
 2. Editions beyond `keep` are deleted, oldest first by that date, with their reading cache and their
-   Recent Books entry. Files without a date, other file types and partial downloads are never touched.
+   Recent Books entry. Without `name`, only editions Today's Paper downloaded itself are deleted, so your own
+   books in the folder are safe even with a date in their name. Editions you copied, picked in the plugin's
+   catalog, or downloaded with older firmware stay until you delete them. To have those cleaned up too, set
+   `name`. Files without a date, other file types and partial downloads are never touched.
 3. When the newest edition carries today's date, it opens. Today comes from the clock and the time zone in
    Settings. On a device without a clock, or with `"plugin": ""`, the newest edition opens whatever its date.
 4. Otherwise the reader restarts into its network mode, connects to Wi-Fi and reads the plugin's catalog. The
