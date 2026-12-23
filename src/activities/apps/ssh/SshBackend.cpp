@@ -10,6 +10,9 @@
 #include <freertos/task.h>
 #include <libssh/libssh.h>
 
+#include <algorithm>
+#include <new>
+
 namespace {
 
 // libssh's key exchange and ed25519 code run deep; x4ssh measured well under
@@ -61,17 +64,18 @@ bool SshBackend::takeKnownHostsChange(std::string& text) {
 }
 
 SshBackend::~SshBackend() {
-  SshBackend::stop();  // qualified: no virtual dispatch from a destructor
-  // The task holds `this`; wait for it to unwind before the object goes.
-  for (int i = 0; i < 500 && taskRunning_.load(); i++) delay(10);
+  // No task is running here: it holds a reference while it does.
   keyvault::wipe(privateKey_);
+  keyvault::wipe(password_);
 }
 
 void SshBackend::start() {
   setState(State::Connecting, "Connecting to " + profile_.host + "...");
-  taskRunning_ = true;
-  if (xTaskCreate(taskEntry, "ssh", kTaskStack, this, 2, nullptr) != pdPASS) {
-    taskRunning_ = false;
+  // The task's own reference; taskEntry() takes it over.
+  auto* ref = new (std::nothrow) std::shared_ptr<SshBackend>(shared_from_this());
+  if (!ref || xTaskCreate(taskEntry, "ssh", kTaskStack, ref, 2, nullptr) != pdPASS) {
+    delete ref;
+    LOG_ERR("SSH", "Could not start the session task");
     setState(State::Closed, "Not enough memory to start SSH");
   }
 }
@@ -90,9 +94,9 @@ void SshBackend::resize(int cols, int rows) {
 }
 
 void SshBackend::taskEntry(void* arg) {
-  auto* self = static_cast<SshBackend*>(arg);
-  self->run();
-  self->taskRunning_ = false;
+  auto* ref = static_cast<std::shared_ptr<SshBackend>*>(arg);
+  (*ref)->run();
+  delete ref;  // may free the backend; vTaskDelete() does not return
   vTaskDelete(nullptr);
 }
 
@@ -119,7 +123,12 @@ void SshBackend::run() {
   ssh_options_set(g.session, SSH_OPTIONS_TIMEOUT, &timeout);
   ssh_options_set(g.session, SSH_OPTIONS_PROCESS_CONFIG, &no);
 
-  if (ssh_connect(g.session) != SSH_OK) {
+  const bool connected = ssh_connect(g.session) == SSH_OK;
+  if (stopRequested_) {
+    setState(State::Closed, "Disconnected");
+    return;
+  }
+  if (!connected) {
     setState(State::Closed, std::string("Connect failed: ") + ssh_get_error(g.session));
     return;
   }
@@ -166,7 +175,6 @@ void SshBackend::run() {
     }
   }
 
-  if (stopRequested_) return;
   setState(State::Connecting, "Logging in as " + where + "...");
 
   bool authed = g.key && ssh_userauth_publickey(g.session, nullptr, g.key) == SSH_AUTH_SUCCESS;
@@ -201,9 +209,12 @@ void SshBackend::run() {
   while (!stopRequested_ && ssh_channel_is_open(g.channel) && !ssh_channel_is_eof(g.channel)) {
     bool active = false;
 
-    int n;
-    int budget = 16 * 1024;  // let the UI catch up between bursts
-    while (budget > 0 && (n = ssh_channel_read_nonblocking(g.channel, buf, sizeof(buf), 0)) > 0) {
+    // Read only what the screen has room for. The rest waits in the channel,
+    // whose window then makes the server slow down, so nothing is lost.
+    int n = 0;
+    int budget = static_cast<int>(std::min<size_t>(outputRoom(), 16 * 1024));
+    while (budget >= static_cast<int>(sizeof(buf)) &&
+           (n = ssh_channel_read_nonblocking(g.channel, buf, sizeof(buf), 0)) > 0) {
       pushOutput(buf, static_cast<size_t>(n));
       budget -= n;
       active = true;
@@ -232,7 +243,8 @@ void SshBackend::run() {
       if (ssh_send_ignore(g.session, "") != SSH_OK) break;
       lastTraffic = now;
     }
-    if (!active) vTaskDelay(pdMS_TO_TICKS(15));
+    // Always give way: this task outranks the main loop and the renderer.
+    vTaskDelay(active ? 1 : pdMS_TO_TICKS(15));
   }
 
   setState(State::Closed, stopRequested_ ? "Disconnected" : "Connection closed by " + profile_.host);

@@ -19,3 +19,13 @@ class RenderLock {
   // For helpers reached both inside a render lock and from main-loop shortcuts.
   static bool heldByCurrentTask();
 };
+
+// Holds the render lock for a scope, unless this task already holds it. For
+// helpers that are reached both from loop() and from code that has the lock.
+class NestedRenderLock {
+ public:
+  NestedRenderLock() : lock_(RenderLock::heldByCurrentTask() ? RenderLock::Mode::Try : RenderLock::Mode::Blocking) {}
+
+ private:
+  RenderLock lock_;
+};

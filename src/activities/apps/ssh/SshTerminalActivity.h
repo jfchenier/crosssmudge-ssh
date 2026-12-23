@@ -97,6 +97,9 @@ class SshTerminalActivity : public Activity {
   void renderPassphrase();
   void renderTerminal();
 
+  // render() runs on its own task. Everything it reads (mode, strings, font,
+  // grid, orientation, backend_) is changed under NestedRenderLock. Take that
+  // before screenMutex_, never after: render() takes them in that order.
   Mode mode_ = Mode::List;
   std::vector<SshProfile> profiles_;
   std::string listError_;
@@ -120,7 +123,7 @@ class SshTerminalActivity : public Activity {
   unsigned long passBusySince_ = 0;  // 0 = not busy
   std::string lastStatus_;
 
-  std::unique_ptr<TermBackend> backend_;
+  std::shared_ptr<TermBackend> backend_;  // an SSH session also holds a reference while its task runs
   std::unique_ptr<term::TermScreen> screen_;
   std::mutex screenMutex_;  // the render task reads screen_ while loop() writes it
   bool copyMode_ = false;

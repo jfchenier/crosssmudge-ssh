@@ -54,6 +54,8 @@ class LuaAppActivity : public Activity {
   }
 
   void startApp() {
+    // Keeps the render task away until the script is loaded.
+    const NestedRenderLock renderLock;
     std::string scriptPath = appDir_ + "/" + entryScript_;
     if (!runner_->loadScript(scriptPath)) {
       renderError(runner_->getErrorMessage().c_str());
@@ -83,6 +85,7 @@ class LuaAppActivity : public Activity {
 
     if (!pendingPermissions_.empty()) {
       if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
+        const NestedRenderLock renderLock;  // the prompt may still be drawing the list
         app_permissions::allow(appId_, pendingPermissions_);
         pendingPermissions_.clear();
         startApp();

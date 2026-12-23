@@ -124,7 +124,10 @@ void SshTerminalActivity::reloadProfiles() {
 }
 
 void SshTerminalActivity::connect(const SshProfile& profile, const std::string& password) {
-  active_ = profile;
+  {
+    const NestedRenderLock lock;
+    active_ = profile;
+  }
   // The device key needs a passphrase: make one with a new key, or unlock it.
   if (password.empty()) {
     const auto keyState = SshKeyStore::state();
@@ -146,6 +149,7 @@ void SshTerminalActivity::connect(const SshProfile& profile, const std::string& 
                              if (hasActiveStationWifiConnection()) {
                                startSession(active_, pw);
                              } else {
+                               const NestedRenderLock lock;
                                lastStatus_ = "Wi-Fi is not connected";
                                mode_ = Mode::List;
                              }
@@ -157,18 +161,19 @@ void SshTerminalActivity::connect(const SshProfile& profile, const std::string& 
 }
 
 void SshTerminalActivity::startSession(const SshProfile& profile, const std::string& password) {
+  const NestedRenderLock renderLock;
   renderer.setOrientation(toRendererOrientation(prefs_.orientation));
   layoutTerminal(false);
 
 #if CROSSSMUDGE_APP_CAP_SSH
   const std::string known =
       Storage.exists(SshFiles::kKnownHosts) ? std::string(Storage.readFile(SshFiles::kKnownHosts).c_str()) : "";
-  backend_ = std::make_unique<SshBackend>(profile, password, SshKeyStore::unlockedKey(), known, screen_->cols(),
+  backend_ = std::make_shared<SshBackend>(profile, password, SshKeyStore::unlockedKey(), known, screen_->cols(),
                                           screen_->rows());
 #else
   (void)profile;
   (void)password;
-  backend_ = std::make_unique<EchoBackend>();
+  backend_ = std::make_shared<EchoBackend>();
 #endif
   {
     std::lock_guard<std::mutex> lock(screenMutex_);
@@ -189,10 +194,16 @@ void SshTerminalActivity::startSession(const SshProfile& profile, const std::str
 }
 
 void SshTerminalActivity::endSession() {
-  if (backend_) {
-    backend_->stop();
+  if (!backend_) return;
+  backend_->stop();
+  const std::weak_ptr<TermBackend> session = backend_;
+  {
+    const NestedRenderLock lock;
     backend_.reset();
   }
+  // Let an open session log out before the caller turns Wi-Fi off. A connect
+  // that is still blocked is not waited for: its task frees the session.
+  for (int i = 0; i < 50 && !session.expired(); i++) delay(10);
 }
 
 bool SshTerminalActivity::loadTerminalFont() {
@@ -236,7 +247,7 @@ void SshTerminalActivity::unloadTerminalFont() {
 void SshTerminalActivity::changeDisplay() {
   SshFiles::saveTerminalPrefs(prefs_);
   {
-    RenderLock lock(*this);  // the render task must not draw while the grid and font change
+    const NestedRenderLock lock;  // the render task must not draw while the grid and font change
     renderer.setOrientation(toRendererOrientation(prefs_.orientation));
     layoutTerminal(true);
   }
@@ -394,11 +405,15 @@ void SshTerminalActivity::loopList() {
     }
     return;
   }
-  lastStatus_.clear();
+  {
+    const NestedRenderLock lock;
+    lastStatus_.clear();
+  }
   connect(profiles_[static_cast<size_t>(selected_)], "");
 }
 
 void SshTerminalActivity::showDeviceKey() {
+  const NestedRenderLock lock;
   publicKey_ = SshKeyStore::publicKeyLine();
   if (publicKey_.empty()) publicKey_ = "The device key could not be read.";
   mode_ = Mode::ShowKey;
@@ -416,6 +431,7 @@ void SshTerminalActivity::loopShowKey() {
   if (mappedInput.wasReleased(MappedInputManager::Button::Back)) back = true;
   if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) passphrase = true;
   if (back) {
+    const NestedRenderLock lock;
     mode_ = Mode::List;
     requestUpdate();
   } else if (passphrase) {
@@ -425,6 +441,7 @@ void SshTerminalActivity::loopShowKey() {
 }
 
 void SshTerminalActivity::askPassphrase(PassPurpose purpose, bool connectAfter) {
+  const NestedRenderLock lock;
   passPurpose_ = purpose;
   passConnectAfter_ = connectAfter;
   passStep_ = purpose == PassPurpose::Unlock   ? PassStep::Unlock
@@ -440,6 +457,7 @@ void SshTerminalActivity::askPassphrase(PassPurpose purpose, bool connectAfter) 
 }
 
 void SshTerminalActivity::leavePassphrase() {
+  const NestedRenderLock lock;
   keyvault::wipe(passInput_);
   keyvault::wipe(passOld_);
   keyvault::wipe(passNew_);
@@ -457,6 +475,7 @@ void SshTerminalActivity::loopPassphrase() {
   keyinput::KeyEvent ev;
   bool changed = false;
   while (keyinput::poll(ev)) {
+    const NestedRenderLock lock;
     if (ev.key == keyinput::Key::Enter) {
       if (passStep_ == PassStep::New && passInput_.size() < SshKeyStore::kMinPassphrase) {
         passMessage_ = "Use at least " + std::to_string(SshKeyStore::kMinPassphrase) + " characters.";
@@ -516,7 +535,8 @@ void SshTerminalActivity::submitPassphrase() {
   };
 
   if (passStep_ == PassStep::Unlock || passStep_ == PassStep::Old) {
-    const auto r = SshKeyStore::unlock(passInput_);
+    const auto r = SshKeyStore::unlock(passInput_);  // about a second: not under the lock
+    const NestedRenderLock lock;
     if (r != SshKeyStore::Unlock::Ok) {
       keyvault::wipe(passInput_);
       passMessage_ = unlockMessage(r);
@@ -543,6 +563,7 @@ void SshTerminalActivity::submitPassphrase() {
 
   // Confirm step: the two new entries must match.
   if (passInput_ != passNew_) {
+    const NestedRenderLock lock;
     keyvault::wipe(passInput_);
     keyvault::wipe(passNew_);
     passStep_ = PassStep::New;
@@ -550,7 +571,6 @@ void SshTerminalActivity::submitPassphrase() {
     requestUpdate();
     return;
   }
-  keyvault::wipe(passInput_);
   std::string error;
   bool ok = false;
   if (passPurpose_ == PassPurpose::Create) {
@@ -562,6 +582,8 @@ void SshTerminalActivity::submitPassphrase() {
     ok = r == SshKeyStore::Unlock::Ok;
     if (!ok) error = unlockMessage(r);
   }
+  const NestedRenderLock lock;
+  keyvault::wipe(passInput_);
   keyvault::wipe(passOld_);
   keyvault::wipe(passNew_);
   if (!ok) {
@@ -582,6 +604,7 @@ void SshTerminalActivity::loopPassword() {
   keyinput::KeyEvent ev;
   bool changed = false;
   while (keyinput::poll(ev)) {
+    const NestedRenderLock lock;
     if (ev.key == keyinput::Key::Enter) {
       const std::string pw = passwordInput_;
       std::fill(passwordInput_.begin(), passwordInput_.end(), '\0');
@@ -605,6 +628,7 @@ void SshTerminalActivity::loopPassword() {
     }
   }
   if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
+    const NestedRenderLock lock;
     passwordInput_.clear();
     mode_ = Mode::List;
     changed = true;
@@ -614,6 +638,7 @@ void SshTerminalActivity::loopPassword() {
 
 void SshTerminalActivity::loopTerminal() {
   if (!backend_) {
+    const NestedRenderLock lock;
     mode_ = Mode::List;
     renderer.setOrientation(initialOrientation_);
     requestUpdate();
@@ -673,10 +698,12 @@ void SshTerminalActivity::loopTerminal() {
 
   const std::string status = backend_->status();
   if (status != lastStatus_) {
+    const NestedRenderLock lock;
     lastStatus_ = status;
     dirty = true;
   }
   if (!notice_.empty() && !copyMode_ && millis() - noticeMs_ > 4000) {
+    const NestedRenderLock lock;
     notice_.clear();
     dirty = true;
   }
@@ -720,6 +747,7 @@ void SshTerminalActivity::loopTerminal() {
       if (ev.key == keyinput::Key::Enter) {
 #if CROSSSMUDGE_APP_CAP_SSH
         if (static_cast<SshBackend*>(backend_.get())->needsPassword()) {
+          const NestedRenderLock lock;
           endSession();
           renderer.setOrientation(initialOrientation_);
           mode_ = Mode::Password;
@@ -838,11 +866,13 @@ void SshTerminalActivity::loopTerminal() {
 }
 
 void SshTerminalActivity::setNotice(const std::string& text) {
+  const NestedRenderLock lock;
   notice_ = text;
   noticeMs_ = millis();
 }
 
 void SshTerminalActivity::enterCopyMode() {
+  const NestedRenderLock renderLock;  // setNotice() below needs it, and it comes before screenMutex_
   std::lock_guard<std::mutex> lock(screenMutex_);
   if (!screen_) return;
   copyMode_ = true;

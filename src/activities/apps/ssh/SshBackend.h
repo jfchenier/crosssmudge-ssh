@@ -3,6 +3,7 @@
 #if CROSSSMUDGE_APP_CAP_SSH
 
 #include <atomic>
+#include <memory>
 #include <string>
 
 #include "SshProfile.h"
@@ -12,7 +13,11 @@
 // known_hosts (trust on first use, refuse a changed key), log in with the
 // device key and fall back to a password, then shuttle bytes between the
 // shell channel and the terminal.
-class SshBackend : public TermBackend {
+//
+// Create it with std::make_shared: the task keeps its own reference, so the
+// screen can drop the session at any time, even while a connect is blocked for
+// seconds. Whoever lets go last frees it.
+class SshBackend : public TermBackend, public std::enable_shared_from_this<SshBackend> {
  public:
   // privateKey is the unlocked device key (OpenSSH base64), or empty to log
   // in with the password only. The backend wipes its copy once it is loaded.
@@ -43,7 +48,6 @@ class SshBackend : public TermBackend {
   std::atomic<int> rows_;
   std::atomic<bool> resizePending_{false};
   std::atomic<bool> stopRequested_{false};
-  std::atomic<bool> taskRunning_{false};
   std::atomic<bool> needsPassword_{false};
   std::string knownHostsText() const;
 

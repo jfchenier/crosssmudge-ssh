@@ -2,7 +2,7 @@
 
 ### Added
 
-- **Today's Paper**: a Home entry that opens today's edition of a newspaper or digest (such as Dayfold) in one press. When today's edition isn't on the card, it connects to Wi-Fi, downloads the newest one through the Dayfold plugin (or another plugin set by `plugin`) and opens it. It also deletes editions older than the number you keep, set in `/.crosssmudge/daily-paper.json`. The X3/X4 image has no room for the download, so there it opens the newest edition already on the card. See `docs/daily-paper.md`.
+- **Today's Paper**: a Home entry that opens today's edition of a newspaper or digest (such as Dayfold) in one press. When today's edition isn't on the card, it connects to Wi-Fi, downloads the newest one through the Dayfold plugin (or another plugin set by `plugin`) and opens it. It also deletes the old editions it downloaded, beyond the number you keep, set in `/.crosssmudge/daily-paper.json`. Your own books in the folder are never deleted unless you set `name` to match them. The X3/X4 image has no room for the download, so there it opens the newest edition already on the card. See `docs/daily-paper.md`.
 - **Dayfold plugin** ([jfchenier/dayfold-crosspoint-plugin](https://github.com/jfchenier/dayfold-crosspoint-plugin)): lists the editions on a Dayfold server through its OPDS feed and downloads them to `/News` from **Home > Plugins**. Its setup card on the web page takes the server address and token, and can turn on Today's Paper.
 - Plugin catalogs follow redirects that stay on the same server, and a failed list or download now shows the HTTP status or an error code (not on the X3/X4 image).
 
@@ -15,6 +15,8 @@
 ### Fixed
 
 - Plugin catalogs and downloads no longer fail with a memory error on readers with PSRAM when internal memory is low but PSRAM is free.
+- SSH Terminal: leaving the screen or putting the reader to sleep while it is still connecting no longer risks a crash, disconnecting during a connect no longer leaves the screen stuck on "Connecting", and long output is no longer cut or slows the reader down.
+- SSH Terminal and Lua apps: fixed cases where the screen was drawn while its text or font was being changed.
 
 ## [CrossInk v2.1.0] - 2026-12-22
 

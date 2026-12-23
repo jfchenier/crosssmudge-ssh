@@ -41,8 +41,13 @@ class TermBackend {
  protected:
   void pushOutput(const char* data, size_t len) {
     std::lock_guard<std::mutex> lock(mutex_);
-    // Cap what piles up if the screen falls behind a flood of output.
-    if (rx_.size() < 64 * 1024) rx_.append(data, len);
+    rx_.append(data, len);
+  }
+  // How much more output the screen may fall behind by. A session stops
+  // reading at 0: dropping bytes would cut escape sequences in half.
+  size_t outputRoom() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return rx_.size() < kMaxPendingOutput ? kMaxPendingOutput - rx_.size() : 0;
   }
   void setState(State s, const std::string& status) {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -53,6 +58,7 @@ class TermBackend {
   mutable std::mutex mutex_;
 
  private:
+  static constexpr size_t kMaxPendingOutput = 64 * 1024;
   std::string rx_;
   State state_ = State::Idle;
   std::string status_;
