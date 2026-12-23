@@ -247,7 +247,18 @@ void SshBackend::run() {
     vTaskDelay(active ? 1 : pdMS_TO_TICKS(15));
   }
 
-  setState(State::Closed, stopRequested_ ? "Disconnected" : "Connection closed by " + profile_.host);
+  if (stopRequested_) {
+    setState(State::Closed, "Disconnected");
+    return;
+  }
+  // A logout leaves no error behind; anything else says what went wrong.
+  const std::string error = ssh_get_error(g.session);
+  if (error.empty()) {
+    setState(State::Closed, "Connection closed by " + profile_.host);
+    return;
+  }
+  LOG_ERR("SSH", "Connection lost: %s", error.c_str());
+  setState(State::Closed, "Connection lost: " + error);
 }
 
 #endif
