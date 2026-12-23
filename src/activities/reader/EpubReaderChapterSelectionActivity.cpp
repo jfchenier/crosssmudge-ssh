@@ -22,6 +22,9 @@ constexpr fui::ActionId ACTION_ROW = 1;
 // TOC entries sampled to see whether the TOC is nested. Each read is an SD
 // seek, so a huge TOC is judged by its start rather than read in full.
 constexpr int TOC_SCAN_LIMIT = 128;
+// Nested entries are indented by the width of this text per level below the
+// top one.
+constexpr const char* INDENT_PER_LEVEL = "  ";
 // Hard cap on the indent width, which sizes BLANK_INDENT below.
 constexpr int MAX_INDENT_PX = 128;
 // An all-blank 1-pixel-tall bitmap, given as a row's icon so the list moves
@@ -29,14 +32,15 @@ constexpr int MAX_INDENT_PX = 128;
 // wrapped line, which leading spaces in the label cannot do.
 constexpr uint8_t BLANK_INDENT[MAX_INDENT_PX / 8] = {};
 
-// Indent of a nested entry. The deepest level gets one text line's height and
-// the levels above it share that evenly. The list draws an icon as a square, so
-// a wider spacer would make a one-line row taller than its title needs.
-int indentWidthPx(const int lineHeight, const int level, const int deepestLevel) {
+int indentWidthPx(const fui::DrawTarget& target, const fui::TextStyle& labelStyle, const int level) {
   if (level <= 1) return 0;
-  // An entry past the sampled ones can be deeper than the sample.
-  const int steps = std::max(deepestLevel, level) - 1;
-  return (level - 1) * std::min(lineHeight, MAX_INDENT_PX) / steps;
+  int perLevel = target.measureText(labelStyle.font, INDENT_PER_LEVEL, labelStyle).width;
+  const int lineHeight = target.lineHeight(labelStyle.font);
+  if (perLevel <= 0) perLevel = lineHeight / 2;
+  // The list draws an icon as a square, so an indent wider than one line of
+  // text would make a one-line row taller than its title needs. Deeper levels
+  // stop indenting further at that width.
+  return std::min({(level - 1) * perLevel, lineHeight, MAX_INDENT_PX});
 }
 }  // namespace
 
@@ -222,8 +226,7 @@ void EpubReaderChapterSelectionActivity::provideRow(void* ctx, const uint16_t in
   self->rowLabel = std::move(tocItem.title);
   item.label = self->rowLabel.c_str();
   item.actionValue = static_cast<int16_t>(index);
-  const int indent =
-      indentWidthPx(self->uiTarget.lineHeight(self->app.theme().bodyText.font), tocItem.level, self->deepestLevel);
+  const int indent = indentWidthPx(self->uiTarget, self->app.theme().bodyText, tocItem.level);
   if (indent > 0) {
     item.icon.data = BLANK_INDENT;
     item.icon.width = static_cast<uint16_t>(indent);
@@ -236,7 +239,7 @@ void EpubReaderChapterSelectionActivity::scanToc() {
   tocScanned = true;
   const int count = std::min(getTotalItems(), TOC_SCAN_LIMIT);
   int minLevel = 0;
-  int maxLevel = 1;
+  int maxLevel = 0;
   for (int i = 0; i < count; ++i) {
     const int level = tocLevelAt(this, i);
     if (minLevel == 0 || level < minLevel) minLevel = level;
@@ -244,9 +247,7 @@ void EpubReaderChapterSelectionActivity::scanToc() {
   }
   hasSections = maxLevel > minLevel;
   sectionLevel = minLevel > 0 ? minLevel : 1;
-  deepestLevel = maxLevel;
-  LOG_DBG("CHAP", "TOC scan: %d entries, sections=%d level=%d deepest=%d", count, hasSections ? 1 : 0, sectionLevel,
-          deepestLevel);
+  LOG_DBG("CHAP", "TOC scan: %d entries, sections=%d level=%d", count, hasSections ? 1 : 0, sectionLevel);
 }
 
 int EpubReaderChapterSelectionActivity::tocLevelAt(void* ctx, const int index) {

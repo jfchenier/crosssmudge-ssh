@@ -219,7 +219,7 @@ open the list directly. For example, set **Settings > Controls > Front
 Buttons > Long-press Menu** to **Select Chapter**, then hold **Confirm** while
 reading. See [Controls](./controls.md).
 
-In EPUB books, the list wraps long titles onto up to three lines. Each row is only as tall as its own title needs, so short titles stay compact next to long ones. A title longer than three lines ends with "...". In a nested table of contents, each entry is indented by its level, up to about the height of a text line for the deepest one, and its wrapped lines line up under its first line.
+In EPUB books, the list wraps long titles onto up to three lines. Each row is only as tall as its own title needs, so short titles stay compact next to long ones. A title longer than three lines ends with "...". In a nested table of contents, each entry is indented by its level, and its wrapped lines line up under its first line.
 
 When the table of contents is nested, for example a newspaper whose articles sit under sections, holding Up or Down jumps to the next or previous section. Holding Up inside a section goes to that section's own entry first. In a flat table of contents, holding still moves a page at a time.
 

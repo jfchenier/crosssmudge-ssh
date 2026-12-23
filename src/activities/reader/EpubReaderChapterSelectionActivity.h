@@ -32,8 +32,6 @@ class EpubReaderChapterSelectionActivity final : public Activity {
   bool tocScanned = false;
   bool hasSections = false;
   int sectionLevel = 1;
-  // Deepest level in the sample; sets how far each level is indented.
-  int deepestLevel = 1;
   // The list uses each row's title before asking for the next row.
   std::string rowLabel;
 
