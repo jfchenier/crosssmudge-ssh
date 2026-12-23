@@ -222,9 +222,11 @@ image preferences are preserved.
 To jump to a chapter, open the Reader Menu's **More** tab and select **Select
 Chapter**. It works in EPUB and XTC books that have a chapter list. You can also
 give **Select Chapter** to a button, a Quick Actions slot, or a touch gesture to
-open the list directly. See [Controls](./controls.md).
+open the list directly. For example, set **Settings > Controls > Front
+Buttons > Long-press Menu** to **Select Chapter**, then hold **Confirm** while
+reading. See [Controls](./controls.md).
 
-In EPUB books, the list wraps long titles onto up to three lines when any of the book's first 128 entries would be cut off at one line. All rows get the same height, set by the longest of those titles: two lines, or three if any title needs three. A title longer than three lines ends with "...". Books with short titles keep the compact one-line list. In a nested table of contents, each entry is indented by its level, and its wrapped lines line up under its first line.
+In EPUB books, the list wraps long titles onto up to three lines. Each row is only as tall as its own title needs, so short titles stay compact next to long ones. A title longer than three lines ends with "...". In a nested table of contents, each entry is indented by its level, and its wrapped lines line up under its first line.
 
 When the table of contents is nested, for example a newspaper whose articles sit under sections, holding Up or Down jumps to the next or previous section. Holding Up inside a section goes to that section's own entry first. In a flat table of contents, holding still moves a page at a time.
 

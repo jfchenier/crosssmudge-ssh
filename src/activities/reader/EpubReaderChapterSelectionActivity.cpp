@@ -19,8 +19,8 @@ namespace fui = freeink::ui;
 
 namespace {
 constexpr fui::ActionId ACTION_ROW = 1;
-// TOC entries sampled to choose the row layout. Each read is an SD seek, so a
-// huge TOC is judged by its start rather than read in full.
+// TOC entries sampled to see whether the TOC is nested. Each read is an SD
+// seek, so a huge TOC is judged by its start rather than read in full.
 constexpr int TOC_SCAN_LIMIT = 128;
 // Nested entries are indented by the width of this text per level below the
 // top one.
@@ -38,8 +38,8 @@ int indentWidthPx(const fui::DrawTarget& target, const fui::TextStyle& labelStyl
   const int lineHeight = target.lineHeight(labelStyle.font);
   if (perLevel <= 0) perLevel = lineHeight / 2;
   // The list draws an icon as a square, so an indent wider than one line of
-  // text would make that row taller than the rest. Deeper levels stop
-  // indenting further at that width.
+  // text would make a one-line row taller than its title needs. Deeper levels
+  // stop indenting further at that width.
   return std::min({(level - 1) * perLevel, lineHeight, MAX_INDENT_PX});
 }
 }  // namespace
@@ -70,11 +70,7 @@ void EpubReaderChapterSelectionActivity::onEnter() {
 
   // epub is a required collaborator: the caller dereferences it before constructing
   // this activity, and loop()/render() use it unguarded on every frame.
-  selectorIndex = currentTocIndex;
-  if (selectorIndex < 0) selectorIndex = 0;
-  topIndex = 0;
-  visibleRows = 1;
-  initialViewportPending = true;
+  nav.reset(std::max(currentTocIndex, 0));
   tocScanned = false;
   uiReady = false;
   applySharedUiTheme(app, uiTarget);
@@ -89,7 +85,7 @@ void EpubReaderChapterSelectionActivity::onExit() {
 }
 
 void EpubReaderChapterSelectionActivity::selectChapter() {
-  const auto tocItem = epub->getTocItem(selectorIndex);
+  const auto tocItem = epub->getTocItem(nav.selected);
   if (tocItem.spineIndex < 0) {
     ActivityResult result;
     result.isCancelled = true;
@@ -103,7 +99,7 @@ void EpubReaderChapterSelectionActivity::selectChapter() {
 void EpubReaderChapterSelectionActivity::onRowEvent(const fui::ActionEvent& event, void* user) {
   auto* self = static_cast<EpubReaderChapterSelectionActivity*>(user);
   if (event.value < 0 || event.value >= self->getTotalItems()) return;
-  self->selectorIndex = event.value;
+  self->nav.selected = event.value;
   self->app.clearTapFlash();
   self->selectChapter();
 }
@@ -140,39 +136,35 @@ void EpubReaderChapterSelectionActivity::loop() {
 
   const auto swipe = mappedInput.wasSwipe();
   if (swipe == MappedInputManager::SwipeDir::Up || swipe == MappedInputManager::SwipeDir::Down) {
-    const int delta = swipe == MappedInputManager::SwipeDir::Up ? visibleRows : -visibleRows;
-    const int next = scrollListBy(topIndex, delta, visibleRows, totalItems);
-    if (next != topIndex) {
-      topIndex = next;
-      requestUpdate();
-    }
+    const int rows = nav.inputPageRows();
+    nav.requestScroll(swipe == MappedInputManager::SwipeDir::Up ? rows : -rows);
+    requestUpdate();
     return;
   }
 
-  const auto moveSelection = [this, totalItems](const int index) {
-    selectorIndex = index;
-    topIndex = followListSelection(selectorIndex, topIndex, visibleRows, totalItems);
+  const auto moveSelection = [this](const int index) {
+    nav.requestSelection(index);
     requestUpdate();
   };
   buttonNavigator.onNextRelease(
-      [this, totalItems, &moveSelection] { moveSelection(ButtonNavigator::nextIndex(selectorIndex, totalItems)); });
+      [this, totalItems, &moveSelection] { moveSelection(ButtonNavigator::nextIndex(nav.selected, totalItems)); });
   buttonNavigator.onPreviousRelease(
-      [this, totalItems, &moveSelection] { moveSelection(ButtonNavigator::previousIndex(selectorIndex, totalItems)); });
+      [this, totalItems, &moveSelection] { moveSelection(ButtonNavigator::previousIndex(nav.selected, totalItems)); });
   // Holding Up/Down jumps a section in a nested TOC (a newspaper's sections),
   // or a page in a flat one.
   // The render task reads TOC entries from the same cache file, so scan for a
   // section under the render lock.
   const auto sectionJump = [this, totalItems](const int direction) {
     RenderLock lock(*this);
-    return toc_section_jump::jump(selectorIndex, totalItems, direction, sectionLevel, &tocLevelAt, this);
+    return toc_section_jump::jump(nav.selected, totalItems, direction, sectionLevel, &tocLevelAt, this);
   };
   buttonNavigator.onNextContinuous([this, totalItems, &moveSelection, &sectionJump] {
     moveSelection(hasSections ? sectionJump(1)
-                              : ButtonNavigator::nextPageIndex(selectorIndex, totalItems, visibleRows));
+                              : ButtonNavigator::nextPageIndex(nav.selected, totalItems, nav.inputPageRows()));
   });
   buttonNavigator.onPreviousContinuous([this, totalItems, &moveSelection, &sectionJump] {
     moveSelection(hasSections ? sectionJump(-1)
-                              : ButtonNavigator::previousPageIndex(selectorIndex, totalItems, visibleRows));
+                              : ButtonNavigator::previousPageIndex(nav.selected, totalItems, nav.inputPageRows()));
   });
 
   if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) selectChapter();
@@ -192,6 +184,8 @@ void EpubReaderChapterSelectionActivity::buildChapterScreen(UiApp::ScreenType& s
                                  static_cast<int16_t>(safe.x)});
   screen.spacer(static_cast<int16_t>(metrics.verticalSpacing));
 
+  if (!tocScanned) scanToc();
+
   const int totalItems = getTotalItems();
   FilenameUiFontScope fonts(uiTarget, renderer);
   fui::ListProps props;
@@ -200,92 +194,59 @@ void EpubReaderChapterSelectionActivity::buildChapterScreen(UiApp::ScreenType& s
   // row's spacer width is its own indent.
   props.textGap = 0;
   props.iconSize = 0;
-  if (!tocScanned) {
-    const int sideSpace = 2 * (metrics.listInset + metrics.listSidePadding) + metrics.listScrollWidth;
-    scanToc(screen.target(), props.labelText, screen.body().width - sideSpace);
-  }
-  // Wrapped rows start from the subtitle row height (which fits two lines)
-  // and add one line height per extra line, so every row stays the same
-  // height and the page-size estimate below stays exact.
-  props.labelText.maxLines = rowLines;
-  const auto rowType = rowLines > 1 ? UiListRowType::WithSubtitle : UiListRowType::SingleLine;
-  if (rowLines > 2) {
-    const int twoLineHeight = std::max<int>(uiListRowHeight(screen.theme(), rowType), screen.theme().rowHeight);
-    props.rowHeight =
-        static_cast<int16_t>(twoLineHeight + (rowLines - 2) * screen.target().lineHeight(props.labelText.font));
-  }
-  const auto rows = configureUiList(props, screen.theme(), screen.body(), rowType);
-  visibleRows = rows > 0 ? rows : 1;
-  topIndex = initialViewportPending ? followListSelection(selectorIndex, 0, visibleRows, totalItems)
-                                    : scrollListBy(topIndex, 0, visibleRows, totalItems);
-  initialViewportPending = false;
-
-  const size_t drawCount =
-      std::min({static_cast<size_t>(visibleRows), CHAPTER_WINDOW_SIZE, static_cast<size_t>(totalItems - topIndex)});
-  for (size_t i = 0; i < drawCount; ++i) {
-    const auto item = epub->getTocItem(topIndex + static_cast<int>(i));
-    labelWindow[i] = item.title;
-    itemWindow[i] = fui::ListItem{};
-    itemWindow[i].label = labelWindow[i].c_str();
-    const int indent = indentWidthPx(screen.target(), props.labelText, item.level);
-    if (indent > 0) {
-      itemWindow[i].icon.data = BLANK_INDENT;
-      itemWindow[i].icon.width = static_cast<uint16_t>(indent);
-      itemWindow[i].icon.height = 1;
-      itemWindow[i].icon.progmem = false;
-    }
-    itemWindow[i].actionValue = static_cast<int16_t>(topIndex + static_cast<int>(i));
-  }
-
-  props.items = itemWindow.data();
-  props.count = static_cast<uint16_t>(drawCount);
-  props.selectedIndex = static_cast<int16_t>(selectorIndex - topIndex);
+  // A one-line title keeps the compact row height. Fixing the padding around
+  // the text makes each extra line add exactly one line height to its own row.
+  configureUiList(props, screen.theme(), screen.body());
+  props.rowPaddingY =
+      static_cast<int16_t>(std::max(0, (props.rowHeight - screen.target().lineHeight(props.labelText.font)) / 2));
+  props.labelText.maxLines = MAX_TITLE_LINES;
+  props.rowProvider = &EpubReaderChapterSelectionActivity::provideRow;
+  props.rowProviderCtx = this;
+  props.count = static_cast<uint16_t>(totalItems);
   props.action = ACTION_ROW;
   props.inputMask = fui::InputTouch;
-  props.topIndex = 0;
-  props.partialTrailingRow = false;
+
+  // The nav first estimates the page from one-line rows, which can move the
+  // viewport even though the selection was already on screen. Keep it still
+  // when the last measured page still holds the selection.
+  const int previousTop = nav.top;
+  const int previousRows = nav.trusts(totalItems) ? nav.drawnRows : 0;
+  screen.syncListViewport(nav, props, totalItems);
+  if (nav.followPending && props.selectedIndex >= previousTop && props.selectedIndex < previousTop + previousRows) {
+    nav.top = previousTop;
+    props.topIndex = static_cast<uint16_t>(previousTop);
+  }
   screen.list(props);
-  fui::drawListScrollIndicator(screen.target(), screen.body(), static_cast<size_t>(totalItems), visibleRows, topIndex,
-                               screen.theme().listScrollWidth, screen.theme().listScrollSide,
-                               screen.theme().listScrollInset);
 }
 
-void EpubReaderChapterSelectionActivity::scanToc(const fui::DrawTarget& target, const fui::TextStyle& labelStyle,
-                                                 const int labelWidth) {
+void EpubReaderChapterSelectionActivity::provideRow(void* ctx, const uint16_t index, fui::ListItem& item) {
+  auto* self = static_cast<EpubReaderChapterSelectionActivity*>(ctx);
+  auto tocItem = self->epub->getTocItem(index);
+  self->rowLabel = std::move(tocItem.title);
+  item.label = self->rowLabel.c_str();
+  item.actionValue = static_cast<int16_t>(index);
+  const int indent = indentWidthPx(self->uiTarget, self->app.theme().bodyText, tocItem.level);
+  if (indent > 0) {
+    item.icon.data = BLANK_INDENT;
+    item.icon.width = static_cast<uint16_t>(indent);
+    item.icon.height = 1;
+    item.icon.progmem = false;
+  }
+}
+
+void EpubReaderChapterSelectionActivity::scanToc() {
   tocScanned = true;
-  rowLines = 1;
-  hasSections = false;
   const int count = std::min(getTotalItems(), TOC_SCAN_LIMIT);
   int minLevel = 0;
   int maxLevel = 0;
   for (int i = 0; i < count; ++i) {
-    const auto item = epub->getTocItem(i);
-    const int level = item.level > 0 ? item.level : 1;
+    const int level = tocLevelAt(this, i);
     if (minLevel == 0 || level < minLevel) minLevel = level;
     if (level > maxLevel) maxLevel = level;
-    if (rowLines < MAX_TITLE_LINES) {
-      // The indent narrows every line of a nested entry, so measure against
-      // what is left of the row.
-      const int width = labelWidth - indentWidthPx(target, labelStyle, level);
-      const std::string& label = item.title;
-      if (target.measureText(labelStyle.font, label.c_str(), labelStyle).width > width) {
-        // Count the lines it wraps to, capped at MAX_TITLE_LINES.
-        fui::TextStyle wrapped = labelStyle;
-        wrapped.maxLines = MAX_TITLE_LINES;
-        const int lineHeight = target.lineHeight(labelStyle.font);
-        const int lines =
-            lineHeight > 0
-                ? fui::measureWrappedText(target, label.c_str(), wrapped, static_cast<int16_t>(width)).height /
-                      lineHeight
-                : MAX_TITLE_LINES;
-        rowLines = static_cast<uint8_t>(std::clamp(lines, 2, static_cast<int>(MAX_TITLE_LINES)));
-      }
-    }
   }
   hasSections = maxLevel > minLevel;
   sectionLevel = minLevel > 0 ? minLevel : 1;
-  LOG_DBG("CHAP", "TOC scan: %d entries, lines=%d sections=%d level=%d", count, rowLines, hasSections ? 1 : 0,
-          sectionLevel);
+  LOG_DBG("CHAP", "TOC scan: %d entries, sections=%d level=%d", count, hasSections ? 1 : 0, sectionLevel);
 }
 
 int EpubReaderChapterSelectionActivity::tocLevelAt(void* ctx, const int index) {
@@ -294,16 +255,21 @@ int EpubReaderChapterSelectionActivity::tocLevelAt(void* ctx, const int index) {
 }
 
 void EpubReaderChapterSelectionActivity::render(RenderLock&&) {
-  renderer.clearScreen();
   const Rect safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
   const Rect header = TouchHeaderBackButton::headerRect(renderer, mappedInput, safe);
-  if (mappedInput.hasTouchHardware()) {
-    TouchHeaderBackButton::draw(renderer, uiTarget, header, tr(STR_SELECT_CHAPTER), true);
-  } else {
-    GUI.drawHeader(renderer, header, tr(STR_SELECT_CHAPTER), nullptr, true);
-  }
   uiReady = false;
-  renderUiApp(app, uiTarget);
+  // Taller rows can leave the selection below the last row drawn. The list then
+  // moves the viewport and asks for another pass; each pass gets closer to it.
+  for (int pass = 0; pass < 8; ++pass) {
+    renderer.clearScreen();
+    if (mappedInput.hasTouchHardware()) {
+      TouchHeaderBackButton::draw(renderer, uiTarget, header, tr(STR_SELECT_CHAPTER), true);
+    } else {
+      GUI.drawHeader(renderer, header, tr(STR_SELECT_CHAPTER), nullptr, true);
+    }
+    renderUiApp(app, uiTarget);
+    if (!nav.consumeRebuildNeeded()) break;
+  }
   uiReady = true;
   const auto labels =
       mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), tr(STR_SELECT), tr(STR_DIR_UP), tr(STR_DIR_DOWN));
