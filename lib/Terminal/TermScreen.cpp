@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <new>
 #include <utility>
 
 namespace {
@@ -80,10 +81,11 @@ TermScreen::TermScreen(int cols, int rows, int scrollbackLines)
 }
 
 void TermScreen::reset() {
-  main_.assign(static_cast<size_t>(cols_ * rows_), kBlank);
-  alt_.assign(static_cast<size_t>(cols_ * rows_), kBlank);
+  main_.cells.assign(static_cast<size_t>(cols_ * rows_), kBlank);
+  alt_.cells.assign(static_cast<size_t>(cols_ * rows_), kBlank);
+  main_.top = alt_.top = 0;
   altActive_ = false;
-  scrollback_.clear();
+  historyStart_ = historyCount_ = 0;
   viewOffset_ = 0;
   dirty_.assign(static_cast<size_t>(rows_), true);
   curX_ = curY_ = 0;
@@ -109,12 +111,14 @@ void TermScreen::resize(int cols, int rows) {
   cols = std::max(1, cols);
   rows = std::max(1, rows);
   if (cols == cols_ && rows == rows_) return;
-  auto remap = [&](const std::vector<Cell>& old) {
-    std::vector<Cell> next(static_cast<size_t>(cols * rows), kBlank);
+  auto remap = [&](const Grid& old) {
+    Grid next;
+    next.cells.assign(static_cast<size_t>(cols * rows), kBlank);
     // Keep the bottom of the old screen, where the cursor usually is.
     const int shift = std::max(0, curY_ - (rows - 1));
     for (int y = 0; y < rows && y + shift < rows_; y++) {
-      for (int x = 0; x < cols && x < cols_; x++) next[y * cols + x] = old[(y + shift) * cols_ + x];
+      const Cell* from = old.cells.data() + static_cast<size_t>((old.top + y + shift) % rows_ * cols_);
+      std::copy(from, from + std::min(cols, cols_), next.cells.begin() + y * cols);
     }
     return next;
   };
@@ -134,21 +138,15 @@ void TermScreen::resize(int cols, int rows) {
 
 const Cell& TermScreen::viewCell(int col, int row) const {
   if (viewOffset_ == 0) return cell(col, row);
-  const int line = static_cast<int>(scrollback_.size()) - viewOffset_ + row;
-  if (line < static_cast<int>(scrollback_.size())) {
-    const auto& l = scrollback_[static_cast<size_t>(line)];
-    return col < static_cast<int>(l.size()) ? l[static_cast<size_t>(col)] : kBlank;
-  }
-  return cell(col, line - static_cast<int>(scrollback_.size()));
+  const int line = historyCount_ - viewOffset_ + row;
+  if (line < historyCount_) return col < historyCols_ ? historyRow(line)[col] : kBlank;
+  return cell(col, line - historyCount_);
 }
 
 const Cell& TermScreen::historyCell(int col, int line) const {
-  const int sb = static_cast<int>(scrollback_.size());
+  const int sb = historyCount_;
   if (line < 0 || col < 0) return kBlank;
-  if (line < sb) {
-    const auto& l = scrollback_[static_cast<size_t>(line)];
-    return col < static_cast<int>(l.size()) ? l[static_cast<size_t>(col)] : kBlank;
-  }
+  if (line < sb) return col < historyCols_ ? historyRow(line)[col] : kBlank;
   if (line - sb >= rows_ || col >= cols_) return kBlank;
   return cell(col, line - sb);
 }
@@ -192,7 +190,7 @@ std::string TermScreen::rowText(int row) const {
 }
 
 void TermScreen::scrollView(int lines) {
-  const int next = std::clamp(viewOffset_ + lines, 0, static_cast<int>(scrollback_.size()));
+  const int next = std::clamp(viewOffset_ + lines, 0, historyCount_);
   if (next != viewOffset_) {
     viewOffset_ = next;
     markAllDirty();
@@ -217,42 +215,74 @@ void TermScreen::clampCursor() {
 }
 
 void TermScreen::clearRange(int from, int to) {
-  auto& s = screen();
   from = std::max(0, from);
   to = std::min(to, cols_ * rows_);
-  for (int i = from; i < to; i++)
-    s[static_cast<size_t>(i)] = Cell{' ', static_cast<uint8_t>(attr_ & (ATTR_INVERSE | ATTR_BG))};
-  for (int r = from / cols_; r <= (to - 1) / cols_ && r < rows_; r++) markDirty(r);
+  if (from >= to) return;
+  const Cell blank{' ', static_cast<uint8_t>(attr_ & (ATTR_INVERSE | ATTR_BG))};
+  for (int r = from / cols_; r * cols_ < to; r++) {
+    Cell* row = rowCells(r);
+    std::fill(row + std::max(0, from - r * cols_), row + std::min(cols_, to - r * cols_), blank);
+    markDirty(r);
+  }
 }
 
-void TermScreen::scrollUp(int top, int bottom, int n) {
-  auto& s = screen();
-  n = std::min(n, bottom - top + 1);
-  for (int i = 0; i < n; i++) {
-    if (!altActive_ && top == 0 && scrollbackMax_ > 0) {
-      scrollback_.emplace_back(s.begin(), s.begin() + cols_);
-      if (static_cast<int>(scrollback_.size()) > scrollbackMax_) scrollback_.erase(scrollback_.begin());
-      // Keep a scrolled-back view pinned to the same history lines.
-      if (viewOffset_ > 0) viewOffset_ = std::min(viewOffset_ + 1, static_cast<int>(scrollback_.size()));
+void TermScreen::pushHistory(const Cell* row) {
+  if (scrollbackMax_ <= 0) return;
+  if (!history_ || historyCols_ < cols_) {
+    // First line, or the screen got wider: older lines keep their full width.
+    std::unique_ptr<Cell[]> next(new (std::nothrow) Cell[static_cast<size_t>(scrollbackMax_ * cols_)]);
+    if (next) {
+      for (int i = 0; i < historyCount_; i++) {
+        const Cell* from = historyRow(i);
+        std::copy(from, from + historyCols_, next.get() + i * cols_);
+      }
+      history_ = std::move(next);
+      historyCols_ = cols_;
+      historyStart_ = 0;
+    } else if (!history_) {
+      return;  // no memory: the terminal works without scrollback
     }
   }
-  std::move(s.begin() + (top + n) * cols_, s.begin() + (bottom + 1) * cols_, s.begin() + top * cols_);
-  std::fill(s.begin() + (bottom + 1 - n) * cols_, s.begin() + (bottom + 1) * cols_, kBlank);
+  const int slot = (historyStart_ + historyCount_) % scrollbackMax_;
+  Cell* to = history_.get() + slot * historyCols_;
+  const int n = std::min(cols_, historyCols_);
+  std::copy(row, row + n, to);
+  std::fill(to + n, to + historyCols_, kBlank);
+  if (historyCount_ < scrollbackMax_) {
+    historyCount_++;
+  } else {
+    historyStart_ = (historyStart_ + 1) % scrollbackMax_;
+  }
+  // Keep a scrolled-back view pinned to the same history lines.
+  if (viewOffset_ > 0) viewOffset_ = std::min(viewOffset_ + 1, historyCount_);
+}
+
+void TermScreen::scrollUp(int top, int bottom, int n, bool keepHistory) {
+  n = std::min(n, bottom - top + 1);
+  if (keepHistory && !altActive_ && top == 0) {
+    for (int i = 0; i < n; i++) pushHistory(rowCells(i));
+  }
+  if (top == 0 && bottom == rows_ - 1) {
+    Grid& g = screen();
+    g.top = (g.top + n) % rows_;
+  } else {
+    for (int r = top; r + n <= bottom; r++) std::copy(rowCells(r + n), rowCells(r + n) + cols_, rowCells(r));
+  }
+  for (int r = bottom + 1 - n; r <= bottom; r++) std::fill(rowCells(r), rowCells(r) + cols_, kBlank);
   for (int r = top; r <= bottom; r++) markDirty(r);
 }
 
 void TermScreen::scrollDown(int top, int bottom, int n) {
-  auto& s = screen();
   n = std::min(n, bottom - top + 1);
-  std::move_backward(s.begin() + top * cols_, s.begin() + (bottom + 1 - n) * cols_, s.begin() + (bottom + 1) * cols_);
-  std::fill(s.begin() + top * cols_, s.begin() + (top + n) * cols_, kBlank);
+  for (int r = bottom; r - n >= top; r--) std::copy(rowCells(r - n), rowCells(r - n) + cols_, rowCells(r));
+  for (int r = top; r < top + n; r++) std::fill(rowCells(r), rowCells(r) + cols_, kBlank);
   for (int r = top; r <= bottom; r++) markDirty(r);
 }
 
 void TermScreen::lineFeed() {
   wrapPending_ = false;
   if (curY_ == scrollBottom_) {
-    scrollUp(scrollTop_, scrollBottom_, 1);
+    scrollUp(scrollTop_, scrollBottom_, 1, true);
   } else if (curY_ < rows_ - 1) {
     curY_++;
   }
@@ -273,7 +303,7 @@ void TermScreen::putChar(uint32_t cp) {
     lineFeed();
   }
   wrapPending_ = false;
-  screen()[static_cast<size_t>(curY_ * cols_ + curX_)] = Cell{cp, attr_};
+  rowCells(curY_)[curX_] = Cell{cp, attr_};
   markDirty(curY_);
   if (curX_ == cols_ - 1) {
     if (autoWrap_) wrapPending_ = true;
@@ -301,7 +331,7 @@ void TermScreen::restoreCursor() {
 void TermScreen::setAltScreen(bool on) {
   if (on == altActive_) return;
   altActive_ = on;
-  if (on) std::fill(alt_.begin(), alt_.end(), kBlank);
+  if (on) std::fill(alt_.cells.begin(), alt_.cells.end(), kBlank);
   viewOffset_ = 0;
   markAllDirty();
 }
@@ -486,36 +516,27 @@ void TermScreen::handleCsi(uint8_t final) {
     case 'M':
       if (curY_ >= scrollTop_ && curY_ <= scrollBottom_) {
         // Deleting lines inside a region must not feed scrollback.
-        const int keep = scrollbackMax_;
-        scrollbackMax_ = 0;
-        scrollUp(curY_, scrollBottom_, param(0, 1));
-        scrollbackMax_ = keep;
+        scrollUp(curY_, scrollBottom_, param(0, 1), false);
       }
       curX_ = 0;
       break;
-    case 'S': {
-      const int keep = scrollbackMax_;
-      scrollbackMax_ = 0;
-      scrollUp(scrollTop_, scrollBottom_, param(0, 1));
-      scrollbackMax_ = keep;
+    case 'S':
+      scrollUp(scrollTop_, scrollBottom_, param(0, 1), false);
       break;
-    }
     case 'T':
       scrollDown(scrollTop_, scrollBottom_, param(0, 1));
       break;
     case 'P': {
-      auto& s = screen();
       const int n = std::min(param(0, 1), cols_ - curX_);
-      auto rowBegin = s.begin() + curY_ * cols_;
+      Cell* rowBegin = rowCells(curY_);
       std::move(rowBegin + curX_ + n, rowBegin + cols_, rowBegin + curX_);
       std::fill(rowBegin + cols_ - n, rowBegin + cols_, kBlank);
       markDirty(curY_);
       break;
     }
     case '@': {
-      auto& s = screen();
       const int n = std::min(param(0, 1), cols_ - curX_);
-      auto rowBegin = s.begin() + curY_ * cols_;
+      Cell* rowBegin = rowCells(curY_);
       std::move_backward(rowBegin + curX_, rowBegin + cols_ - n, rowBegin + cols_);
       std::fill(rowBegin + curX_, rowBegin + curX_ + n, kBlank);
       markDirty(curY_);

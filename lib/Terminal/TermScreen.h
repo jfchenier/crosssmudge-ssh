@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -80,14 +81,14 @@ class TermScreen {
 
   // Row 0 is the top of the live screen. With a scroll offset > 0 the view
   // shows scrollback instead; viewCell() reads through it.
-  const Cell& cell(int col, int row) const { return screen()[row * cols_ + col]; }
+  const Cell& cell(int col, int row) const { return rowCells(row)[col]; }
   const Cell& viewCell(int col, int row) const;
   std::string rowText(int row) const;  // live screen, UTF-8, right-trimmed
 
   // History addressing for copy mode: lines 0..scrollbackSize()-1 are the
   // scrollback (oldest first), then the live screen rows.
-  int historyLines() const { return static_cast<int>(scrollback_.size()) + rows_; }
-  int viewTopLine() const { return static_cast<int>(scrollback_.size()) - viewOffset_; }
+  int historyLines() const { return historyCount_ + rows_; }
+  int viewTopLine() const { return historyCount_ - viewOffset_; }
   const Cell& historyCell(int col, int line) const;
   // Text between two positions, inclusive, in reading order. Trailing spaces
   // are dropped from each line and lines are joined with '\n'.
@@ -95,7 +96,7 @@ class TermScreen {
   // Scroll the view so that a history line is on screen.
   void showHistoryLine(int line);
 
-  int scrollbackSize() const { return static_cast<int>(scrollback_.size()); }
+  int scrollbackSize() const { return historyCount_; }
   int viewOffset() const { return viewOffset_; }
   void scrollView(int lines);  // positive = back in history
   void resetView();
@@ -108,13 +109,32 @@ class TermScreen {
  private:
   enum class State : uint8_t { Ground, Esc, Csi, Osc, OscEsc, Charset, Utf8 };
 
-  std::vector<Cell>& screen() { return altActive_ ? alt_ : main_; }
-  const std::vector<Cell>& screen() const { return altActive_ ? alt_ : main_; }
+  // The cells of one screen. Rows are a ring starting at top, so scrolling the
+  // whole screen moves no cells.
+  struct Grid {
+    std::vector<Cell> cells;
+    int top = 0;
+  };
+  Grid& screen() { return altActive_ ? alt_ : main_; }
+  const Grid& screen() const { return altActive_ ? alt_ : main_; }
+  const Cell* rowCells(int row) const {
+    const Grid& g = screen();
+    const int r = g.top + row;
+    return g.cells.data() + static_cast<size_t>(r < rows_ ? r : r - rows_) * static_cast<size_t>(cols_);
+  }
+  Cell* rowCells(int row) { return const_cast<Cell*>(static_cast<const TermScreen*>(this)->rowCells(row)); }
+
+  void pushHistory(const Cell* row);
+  // One scrollback line (0 = oldest); historyCols_ cells.
+  const Cell* historyRow(int line) const {
+    return history_.get() +
+           static_cast<size_t>((historyStart_ + line) % scrollbackMax_) * static_cast<size_t>(historyCols_);
+  }
 
   void putChar(uint32_t cp);
   void lineFeed();
   void reverseIndex();
-  void scrollUp(int top, int bottom, int n);
+  void scrollUp(int top, int bottom, int n, bool keepHistory);
   void scrollDown(int top, int bottom, int n);
   void clearRange(int fromIndex, int toIndex);  // [from, to) on the live screen
   void markDirty(int row);
@@ -135,10 +155,16 @@ class TermScreen {
   int cols_;
   int rows_;
   int scrollbackMax_;
-  std::vector<Cell> main_;
-  std::vector<Cell> alt_;
+  Grid main_;
+  Grid alt_;
   bool altActive_ = false;
-  std::vector<std::vector<Cell>> scrollback_;  // oldest first
+  // Scrollback: a ring of scrollbackMax_ lines in one allocation, made at the
+  // first scroll. One block per line would land in internal RAM on the reader
+  // and leave none for Wi-Fi; one big block goes to PSRAM.
+  std::unique_ptr<Cell[]> history_;
+  int historyCols_ = 0;
+  int historyStart_ = 0;
+  int historyCount_ = 0;
   int viewOffset_ = 0;
   std::vector<bool> dirty_;
 

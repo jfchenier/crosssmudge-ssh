@@ -17,6 +17,7 @@
 - Plugin catalogs and downloads no longer fail with a memory error on readers with PSRAM when internal memory is low but PSRAM is free.
 - SSH Terminal: leaving the screen or putting the reader to sleep while it is still connecting no longer risks a crash, disconnecting during a connect no longer leaves the screen stuck on "Connecting", and long output is no longer cut or slows the reader down.
 - SSH Terminal: long output no longer ends the session with a decryption error when internal memory is fragmented, and a lost connection now shows the reason.
+- SSH Terminal: long output no longer makes the reader slow and unresponsive. The scrollback used up the internal memory that Wi-Fi and the Bluetooth keyboard need; it is now kept in PSRAM. Keys such as Ctrl-C also take effect sooner while text is streaming.
 - SSH Terminal and Lua apps: fixed cases where the screen was drawn while its text or font was being changed.
 
 ## [CrossInk v2.1.0] - 2026-12-22

@@ -26,7 +26,8 @@
 namespace {
 
 constexpr unsigned long kMinRenderIntervalMs = 120;  // batch bursts of output into one e-ink update
-constexpr int kFullRefreshEvery = 40;                // fast updates between ghost-clearing full refreshes
+constexpr size_t kOutputPerPass = 4096;
+constexpr int kFullRefreshEvery = 40;  // fast updates between ghost-clearing full refreshes
 constexpr unsigned long kDisconnectArmMs = 3000;
 constexpr int kScrollStep = 5;
 constexpr int kStatusBarPad = 4;
@@ -660,13 +661,13 @@ void SshTerminalActivity::loopTerminal() {
     dirty = true;  // the disconnected banner appears or goes away
   }
 
-  // Remote output into the screen model.
-  std::string output;
-  backend_->takeOutput(output);
-  if (!output.empty()) {
+  // Remote output into the screen model, a piece per pass so that keys are
+  // handled in between.
+  backend_->takeOutput(output_, kOutputPerPass);
+  if (!output_.empty()) {
     std::lock_guard<std::mutex> lock(screenMutex_);
     if (!copyMode_) screen_->resetView();  // keep the view still while selecting
-    screen_->write(output);
+    screen_->write(output_);
     dirty = true;
   }
   if (oscClipPending_) {

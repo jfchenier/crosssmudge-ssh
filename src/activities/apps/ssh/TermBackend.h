@@ -21,11 +21,11 @@ class TermBackend {
   virtual void send(const std::string& bytes) = 0;
   virtual void resize(int cols, int rows) = 0;
 
-  // Move whatever arrived since the last call into out. Thread safe.
-  void takeOutput(std::string& out) {
+  // Move the oldest waiting output, at most max bytes, into out. Thread safe.
+  void takeOutput(std::string& out, size_t max) {
     std::lock_guard<std::mutex> lock(mutex_);
-    out.swap(rx_);
-    rx_.clear();
+    out.assign(rx_, 0, max);
+    rx_.erase(0, out.size());
   }
 
   State state() const {
@@ -58,7 +58,9 @@ class TermBackend {
   mutable std::mutex mutex_;
 
  private:
-  static constexpr size_t kMaxPendingOutput = 64 * 1024;
+  // Small, so that Ctrl-C soon shows an effect: everything already received is
+  // still printed first.
+  static constexpr size_t kMaxPendingOutput = 16 * 1024;
   std::string rx_;
   State state_ = State::Idle;
   std::string status_;

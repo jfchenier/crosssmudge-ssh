@@ -125,6 +125,7 @@ class SshTerminalActivity : public Activity {
 
   std::shared_ptr<TermBackend> backend_;  // an SSH session also holds a reference while its task runs
   std::unique_ptr<term::TermScreen> screen_;
+  std::string output_;      // output being written to screen_, kept to reuse its memory
   std::mutex screenMutex_;  // the render task reads screen_ while loop() writes it
   bool copyMode_ = false;
   bool capsShown_ = false;                                     // Caps Lock state drawn in the status bar

@@ -288,6 +288,41 @@ TEST(TermScreen, ShowHistoryLineScrollsTheView) {
   EXPECT_EQ(t.viewOffset(), 0);
 }
 
+// Long output wraps both the scrollback ring and the ring of screen rows.
+TEST(TermScreen, LongOutputKeepsTheNewestLines) {
+  TermScreen t(8, 3, 5);
+  std::string all;
+  for (int i = 1; i <= 100; i++) all += "\r\n" + std::to_string(i);
+  t.write(all);
+  ASSERT_EQ(t.scrollbackSize(), 5);
+  EXPECT_EQ(t.historyText(0, 0, t.historyLines() - 1, 7), "93\n94\n95\n96\n97\n98\n99\n100");
+  t.scrollView(2);
+  EXPECT_EQ(t.viewCell(0, 0).ch, '9');
+  EXPECT_EQ(t.viewCell(1, 0).ch, '6');
+}
+
+TEST(TermScreen, ScrollRegionAfterFullScroll) {
+  TermScreen t(8, 4, 5);
+  t.write("1\r\n2\r\n3\r\n4\r\n5\r\n6");  // the rows are rotated now
+  t.write("\x1b[2;3r\x1b[3;1H\nx");       // scroll rows 2-3 only
+  EXPECT_EQ(t.rowText(0), "3");
+  EXPECT_EQ(t.rowText(1), "5");
+  EXPECT_EQ(t.rowText(2), "x");
+  EXPECT_EQ(t.rowText(3), "6");
+}
+
+TEST(TermScreen, ResizeAfterScrollKeepsHistory) {
+  TermScreen t(4, 2, 4);
+  t.write("aaaa\r\nbbbb\r\ncccc\r\ndddd");
+  t.resize(6, 2);
+  t.write("\r\neeeeee\r\nffffff");
+  EXPECT_EQ(t.historyText(0, 0, t.historyLines() - 1, 5), "aaaa\nbbbb\ncccc\ndddd\neeeeee\nffffff");
+  t.resize(3, 2);
+  t.write("\r\ngg");
+  t.resize(6, 2);
+  EXPECT_EQ(t.historyText(0, 0, 0, 5), "bbbb");
+}
+
 TEST(TermScreen, Osc52SetsClipboard) {
   TermScreen t(10, 2);
   std::string got;
