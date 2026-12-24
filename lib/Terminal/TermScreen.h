@@ -127,8 +127,7 @@ class TermScreen {
   void pushHistory(const Cell* row);
   // One scrollback line (0 = oldest); historyCols_ cells.
   const Cell* historyRow(int line) const {
-    return history_.get() +
-           static_cast<size_t>((historyStart_ + line) % scrollbackMax_) * static_cast<size_t>(historyCols_);
+    return &history_[static_cast<size_t>((historyStart_ + line) % scrollbackMax_) * static_cast<size_t>(historyCols_)];
   }
 
   void putChar(uint32_t cp);
