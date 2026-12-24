@@ -76,6 +76,7 @@ class SshTerminalActivity : public Activity {
   // built-in proportional font while the terminal is open.
   bool loadTerminalFont();
   void unloadTerminalFont();
+  bool prepareTerminalFont();  // false: glyphs could not be loaded
   void drawTerminalContents();
   void drawDisconnectedBanner();
   void drawButtonLabels();  // what the front buttons do right now
@@ -139,6 +140,7 @@ class SshTerminalActivity : public Activity {
   std::string notice_;
   unsigned long noticeMs_ = 0;
 
+  std::vector<uint32_t> frameGlyphs_[2];  // regular, bold; render() only, kept to reuse the memory
   int fontId_ = 0;
   SdCardFont* termFont_ = nullptr;  // owned; registered with the renderer as termFontId_
   int termFontId_ = 0;
@@ -149,9 +151,15 @@ class SshTerminalActivity : public Activity {
   int originY_ = 0;
   int statusY_ = 0;
   int bottomInset_ = 0;
-  int updatesSinceFull_ = 0;
-  bool fullRefreshNext_ = false;
+  // Set by loop(), used by render().
+  std::atomic<int> updatesSinceFull_{0};
+  std::atomic<bool> fullRefreshNext_{false};
+  GfxRenderer::ShownFrame shown_;  // render() only, or under the render lock
+  void requestRenderWhenSettled(bool dirty);
   unsigned long lastRenderMs_ = 0;
+  unsigned long pendingSinceMs_ = 0;  // when renderPending_ was set
+  unsigned long lastOutputMs_ = 0;    // last bytes from the server
+  unsigned long lastActivityMs_ = 0;  // last key or output
   bool renderPending_ = false;
   unsigned long disconnectArmedMs_ = 0;
   bool usedWifi_ = false;

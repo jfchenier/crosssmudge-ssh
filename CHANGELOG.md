@@ -18,6 +18,7 @@
 - SSH Terminal: leaving the screen or putting the reader to sleep while it is still connecting no longer risks a crash, disconnecting during a connect no longer leaves the screen stuck on "Connecting", and long output is no longer cut or slows the reader down.
 - SSH Terminal: long output no longer ends the session with a decryption error when internal memory is fragmented, and a lost connection now shows the reason.
 - SSH Terminal: long output no longer makes the reader slow and unresponsive. The scrollback used up the internal memory that Wi-Fi and the Bluetooth keyboard need; it is now kept in PSRAM. Keys such as Ctrl-C also take effect sooner while text is streaming.
+- SSH Terminal: the screen updates much sooner after a key or new output. With a terminal font on the SD card, every update read the font file once or twice for each character on the screen. A command and its first output now also share one update, updates that change nothing are skipped, and the ghost-clearing full refresh waits until you pause.
 - SSH Terminal and Lua apps: fixed cases where the screen was drawn while its text or font was being changed.
 
 ## [CrossInk v2.1.0] - 2026-12-22

@@ -19,9 +19,11 @@ class SdCardFont;
 
 #include <array>
 #include <cassert>
+#include <cstdlib>
 #include <cstring>
 #include <deque>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -98,6 +100,7 @@ class GfxRenderer {
   uint16_t panelHeight = HalDisplay::DISPLAY_HEIGHT;
   uint16_t panelWidthBytes = HalDisplay::DISPLAY_WIDTH_BYTES;
   uint32_t frameBufferSize = HalDisplay::BUFFER_SIZE;
+  mutable uint32_t paintCount_ = 1;  // panel updates so far; see displayIfChanged()
   std::vector<uint8_t*> bwBufferChunks;
 #ifdef CROSSINK_GFX_BUFFER_DIAGNOSTICS
   BwBufferSnapshotStats bwBufferSnapshotStats_;
@@ -327,6 +330,17 @@ class GfxRenderer {
   bool canUpdateGrayscaleWindow() const;
   bool displayWindow(int x, int y, int width, int height, bool preserveGrayscale) const;
   bool supportsBoundedMonochromeWindow() const;
+  // The frame last put on the panel by displayIfChanged(). Owned by the
+  // caller, who frees it to give the memory back (one frame, in PSRAM).
+  struct ShownFrame {
+    std::unique_ptr<uint8_t[], void (*)(void*)> pixels{nullptr, free};
+    uint32_t paint = 0;  // paintCount_ when it was shown; any later paint makes it stale
+    bool inverted = false;
+  };
+  // displayBuffer(), skipped (returns false) when a fast refresh would show
+  // what `shown` says is on the panel already. Always refreshes when something
+  // else painted since, or when there is no PSRAM for the copy.
+  bool displayIfChanged(ShownFrame& shown, HalDisplay::RefreshMode mode) const;
   void invertScreen() const;
   void invertRect(int x, int y, int width, int height) const;
   void clearScreen(uint8_t color = 0xFF) const;

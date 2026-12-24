@@ -184,5 +184,9 @@ wide characters are not supported.
   prompt segments show as black pills with rounded or pointed ends; between
   two segments of the same ink, and around light segments, the thin outline
   separator is drawn instead. Bold, underline and inverse are shown.
-- The screen updates at most about 8 times a second and does a full refresh
-  every 40 updates.
+- Each update takes about 0.6 s on the panel, so fast typing shows up a few
+  characters at a time. After 40 updates the screen does a full refresh to
+  clear ghosting, as soon as you pause for 2 seconds, or after 200 updates at
+  the latest.
+- Wi-Fi power saving is off during a session, for faster replies, unless
+  Bluetooth is on. This uses more battery.

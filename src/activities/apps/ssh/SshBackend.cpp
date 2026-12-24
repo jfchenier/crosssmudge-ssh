@@ -20,6 +20,7 @@ namespace {
 constexpr uint32_t kTaskStack = 20 * 1024;
 constexpr uint32_t kKeepAliveMs = 30 * 1000;
 constexpr long kConnectTimeoutSec = 15;
+constexpr uint32_t kIdlePollMs = 5;  // a typed key waits up to this long, and its echo again
 
 // Owns the libssh objects for one run of the task.
 struct SessionGuard {
@@ -244,7 +245,7 @@ void SshBackend::run() {
       lastTraffic = now;
     }
     // Always give way: this task outranks the main loop and the renderer.
-    vTaskDelay(active ? 1 : pdMS_TO_TICKS(15));
+    vTaskDelay(active ? 1 : pdMS_TO_TICKS(kIdlePollMs));
   }
 
   if (stopRequested_) {

@@ -11,6 +11,8 @@
 #if defined(FREEINK_CAP_BLE_HID_HOST) && FREEINK_CAP_BLE_HID_HOST && !defined(SIMULATOR)
 #define CROSSSMUDGE_BLE_KEYBOARD 1
 #include <BleKeyboardHost.h>
+#include <WiFi.h>
+#include <esp_wifi.h>
 #else
 #define CROSSSMUDGE_BLE_KEYBOARD 0
 #endif
@@ -113,6 +115,9 @@ void loop(uint32_t nowMs) {
   // pairing yet, only the pairing screen turns the radio on.
   const bool want = g_pairingOpen || (keyinput::captureEnabled() && g_hasPairing);
   if (want && !BleHid.isRunning()) {
+    // The Wi-Fi driver aborts if Bluetooth starts while its power saving is off
+    // (an SSH session turns it off).
+    if (WiFi.getMode() != WIFI_MODE_NULL) esp_wifi_set_ps(WIFI_PS_MIN_MODEM);
     if (!BleHid.begin("CrossSmudge")) {
       LOG_ERR("BLEKBD", "BLE start failed");
     } else {

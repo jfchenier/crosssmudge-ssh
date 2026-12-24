@@ -8,6 +8,10 @@
 #include <KeyVault.h>
 #include <Logging.h>
 #include <SdCardFont.h>
+#if !defined(SIMULATOR)
+#include <WiFi.h>
+#include <esp_wifi.h>
+#endif
 
 #include <algorithm>
 
@@ -25,9 +29,17 @@
 
 namespace {
 
-constexpr unsigned long kMinRenderIntervalMs = 120;  // batch bursts of output into one e-ink update
+constexpr unsigned long kMinRenderIntervalMs = 40;
+// A program's output comes in pieces: wait for a short silence so that a typed
+// line and its result share one e-ink update, but not for long.
+constexpr unsigned long kOutputSettleMs = 25;
+constexpr unsigned long kOutputSettleMaxMs = 100;
 constexpr size_t kOutputPerPass = 4096;
-constexpr int kFullRefreshEvery = 40;  // fast updates between ghost-clearing full refreshes
+// Fast updates before a ghost-clearing full refresh. It flashes and takes
+// seconds, so it waits for a pause, unless output never stops.
+constexpr int kFullRefreshEvery = 40;
+constexpr int kFullRefreshForced = 200;
+constexpr unsigned long kFullRefreshIdleMs = 2000;
 constexpr unsigned long kDisconnectArmMs = 3000;
 constexpr int kScrollStep = 5;
 constexpr int kStatusBarPad = 4;
@@ -71,6 +83,18 @@ bool isCtrlShiftKey(const keyinput::KeyEvent& ev, char plain, char shifted) {
          (ev.codepoint == static_cast<uint32_t>(plain) || ev.codepoint == static_cast<uint32_t>(shifted));
 }
 constexpr int kTerminalFontId = 0x7E57F047;  // fixed id, distinct from the generated built-in ids
+
+// Power saving delays every reply from the server until the radio's next
+// wake-up. It must stay on while Bluetooth runs: they share the radio, and the
+// Wi-Fi driver aborts otherwise.
+void setWifiPowerSave(const bool on) {
+#if !defined(SIMULATOR)
+  if (WiFi.getMode() == WIFI_MODE_NULL || (!on && blekbd::radioOn())) return;
+  esp_wifi_set_ps(on ? WIFI_PS_MIN_MODEM : WIFI_PS_NONE);
+#else
+  (void)on;
+#endif
+}
 
 bool isSshAvailable() {
 #if CROSSSMUDGE_APP_CAP_SSH
@@ -197,10 +221,12 @@ void SshTerminalActivity::startSession(const SshProfile& profile, const std::str
 void SshTerminalActivity::endSession() {
   if (!backend_) return;
   backend_->stop();
+  setWifiPowerSave(true);
   const std::weak_ptr<TermBackend> session = backend_;
   {
     const NestedRenderLock lock;
     backend_.reset();
+    shown_.pixels.reset();
   }
   // Let an open session log out before the caller turns Wi-Fi off. A connect
   // that is still blocked is not waited for: its task frees the session.
@@ -655,7 +681,10 @@ void SshTerminalActivity::loopTerminal() {
   const auto state = backend_->state();
   if (state != loggedState_) {
     // Heap use at the points where the SSH session allocates or frees the most.
-    if (state == TermBackend::State::Open) logMemoryStats("SSH session open");
+    if (state == TermBackend::State::Open) {
+      logMemoryStats("SSH session open");
+      setWifiPowerSave(false);
+    }
     if (state == TermBackend::State::Closed) logMemoryStats("SSH session closed");
     loggedState_ = state;
     dirty = true;  // the disconnected banner appears or goes away
@@ -668,6 +697,7 @@ void SshTerminalActivity::loopTerminal() {
     std::lock_guard<std::mutex> lock(screenMutex_);
     if (!copyMode_) screen_->resetView();  // keep the view still while selecting
     screen_->write(output_);
+    lastOutputMs_ = lastActivityMs_ = millis();
     dirty = true;
   }
   if (oscClipPending_) {
@@ -712,6 +742,7 @@ void SshTerminalActivity::loopTerminal() {
   // Keys to the remote shell.
   keyinput::KeyEvent ev;
   while (keyinput::poll(ev)) {
+    lastActivityMs_ = millis();
     if (copyMode_) {
       handleCopyKey(ev, dirty);
       continue;
@@ -793,12 +824,7 @@ void SshTerminalActivity::loopTerminal() {
     if (mappedInput.wasReleased(B::Right)) press(keyinput::Key::Right);
     if (mappedInput.wasReleased(B::Confirm)) press(keyinput::Key::Enter);
     if (mappedInput.wasReleased(B::Back)) press(keyinput::Key::Escape);
-    if (dirty) renderPending_ = true;
-    if (renderPending_ && millis() - lastRenderMs_ >= kMinRenderIntervalMs) {
-      renderPending_ = false;
-      lastRenderMs_ = millis();
-      requestUpdate();
-    }
+    requestRenderWhenSettled(dirty);
     return;
   }
 
@@ -858,12 +884,26 @@ void SshTerminalActivity::loopTerminal() {
     dirty = true;
   }
 
-  if (dirty) renderPending_ = true;
-  if (renderPending_ && millis() - lastRenderMs_ >= kMinRenderIntervalMs) {
-    renderPending_ = false;
-    lastRenderMs_ = millis();
-    requestUpdate();
+  requestRenderWhenSettled(dirty);
+}
+
+void SshTerminalActivity::requestRenderWhenSettled(const bool dirty) {
+  const unsigned long now = millis();
+  if (dirty && !renderPending_) {
+    renderPending_ = true;
+    pendingSinceMs_ = now;
   }
+  if (!renderPending_ && updatesSinceFull_ >= kFullRefreshEvery && now - lastActivityMs_ >= kFullRefreshIdleMs) {
+    updatesSinceFull_ = 0;  // here, not only in render(), so that the next pass does not ask again
+    fullRefreshNext_ = true;
+    renderPending_ = true;
+    pendingSinceMs_ = now;
+  }
+  if (!renderPending_ || now - lastRenderMs_ < kMinRenderIntervalMs) return;
+  if (now - lastOutputMs_ < kOutputSettleMs && now - pendingSinceMs_ < kOutputSettleMaxMs) return;
+  renderPending_ = false;
+  lastRenderMs_ = now;
+  requestUpdate();
 }
 
 void SshTerminalActivity::setNotice(const std::string& text) {
@@ -1196,28 +1236,52 @@ void SshTerminalActivity::renderPassword() {
   renderer.displayBuffer();
 }
 
+bool SshTerminalActivity::prepareTerminalFont() {
+  // An SD font only has the glyphs and widths it has read from the card, and
+  // looks up any other one in the file each time it is used. So read what this
+  // screen needs first. Both stay in memory, so most frames read nothing.
+  auto& regular = frameGlyphs_[0];
+  auto& bold = frameGlyphs_[1];
+  regular.clear();
+  bold.clear();
+  for (uint32_t c = ' '; c <= '~'; c++) regular.push_back(c);                       // also covers the status bar
+  if (backend_ && backend_->state() == TermBackend::State::Closed) bold = regular;  // the disconnected banner
+  {
+    std::lock_guard<std::mutex> lock(screenMutex_);
+    for (int row = 0; screen_ && row < screen_->rows(); row++) {
+      for (int col = 0; col < screen_->cols(); col++) {
+        const term::Cell& c = screen_->viewCell(col, row);
+        const uint32_t ch = term::lookOf(c, false).ch;
+        auto& set = (c.attr & term::ATTR_BOLD) ? bold : regular;
+        const auto at = std::lower_bound(set.begin(), set.end(), ch);
+        if (ch == 0 || (at != set.end() && *at == ch) || set.size() >= SdCardFont::MAX_PAGE_GLYPHS) continue;
+        set.insert(at, ch);
+      }
+    }
+  }
+  for (int i = 0; i < 2; i++) {
+    const auto& set = frameGlyphs_[i];
+    if (set.empty()) continue;
+    const uint8_t styleMask = 1 << (i == 0 ? EpdFontFamily::REGULAR : EpdFontFamily::BOLD);
+    termFont_->prewarmCodepoints(set.data(), set.size(), styleMask, /*metadataOnly=*/false, /*includeKerning=*/false);
+    if (termFont_->lastPrewarmFailed()) return false;
+    renderer.ensureSdCardFontReady(fontId_, set.data(), set.size(), false, false, styleMask);
+  }
+  return true;
+}
+
 void SshTerminalActivity::renderTerminal() {
-  // An SD font only has the glyphs it has read from the card, so the screen is
-  // drawn twice: a scan pass that collects the codepoints, then the real one.
-  // The real pass must run while the prewarm scope is still open: closing it
-  // clears the glyph cache, and every glyph would then be read from the card
-  // one at a time, which fails under memory pressure and draws the whole
-  // screen as replacement diamonds.
   bool drawn = false;
   bool fallback = false;
-  auto* fcm = renderer.isSdCardFont(fontId_) && termFont_ ? renderer.getFontCacheManager() : nullptr;
-  if (fcm) {
-    auto scope = fcm->createPrewarmScope();
-    drawTerminalContents();
-    if (scope.endScanAndPrewarm()) {
+  if (termFont_ && fontId_ == termFontId_) {
+    fallback = !prepareTerminalFont();
+    if (!fallback) {
       const uint32_t failedBefore = termFont_->glyphLoadFailures();
       drawTerminalContents();
-      // Glyphs past the scan cap load on demand; if any of those failed, the
-      // font is not usable on this screen.
+      // Glyphs past the cap load on demand; if any of those failed, the font is
+      // not usable on this screen.
       fallback = termFont_->glyphLoadFailures() != failedBefore;
       drawn = !fallback;
-    } else {
-      fallback = true;
     }
   }
   if (fallback) {
@@ -1227,12 +1291,10 @@ void SshTerminalActivity::renderTerminal() {
   }
   if (!drawn) drawTerminalContents();
 
-  const bool full = fullRefreshNext_ || ++updatesSinceFull_ >= kFullRefreshEvery;
-  if (full) {
-    fullRefreshNext_ = false;
-    updatesSinceFull_ = 0;
-  }
-  renderer.displayBuffer(full ? HalDisplay::RefreshMode::FULL_REFRESH : HalDisplay::RefreshMode::FAST_REFRESH);
+  const bool full = fullRefreshNext_.exchange(false) || updatesSinceFull_ >= kFullRefreshForced;
+  if (full) updatesSinceFull_ = 0;
+  const auto mode = full ? HalDisplay::RefreshMode::FULL_REFRESH : HalDisplay::RefreshMode::FAST_REFRESH;
+  if (renderer.displayIfChanged(shown_, mode) && !full) ++updatesSinceFull_;
 }
 
 void SshTerminalActivity::drawTerminalContents() {

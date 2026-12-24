@@ -2,8 +2,10 @@
 
 #include <ComplexShaper.h>
 #include <IndicReorder.h>
+#include <Memory.h>
 #include <ShapingTokens.h>
 #include <TextScan.h>
+
 #if CROSSINK_SCALABLE_FONTS
 #include <HalScalableFont.h>
 #endif
@@ -2891,6 +2893,7 @@ void GfxRenderer::invertRect(const int x, const int y, const int width, const in
 }
 
 void GfxRenderer::displayBuffer(const HalDisplay::RefreshMode refreshMode, const bool turnOffScreen) const {
+  ++paintCount_;
 #if defined(CROSSINK_LANGUAGE_BENCHMARK)
   language_benchmark::DisplayScope timing;
 #endif
@@ -2931,6 +2934,7 @@ void GfxRenderer::writeFramebufferRegion(uint16_t x, uint16_t y, uint16_t w, uin
 }
 
 void GfxRenderer::displayBufferAsync(const HalDisplay::RefreshMode refreshMode) const {
+  ++paintCount_;
 #if defined(CROSSINK_LANGUAGE_BENCHMARK)
   language_benchmark::DisplayScope timing;
 #endif
@@ -3174,6 +3178,7 @@ bool GfxRenderer::supportsBoundedMonochromeWindow() const {
 
 bool GfxRenderer::displayWindow(const int x, const int y, const int width, const int height,
                                 const bool preserveGrayscale) const {
+  ++paintCount_;
   if (!frameBuffer) return false;
   if (preserveGrayscale) {
 #ifdef SIMULATOR
@@ -3192,6 +3197,23 @@ bool GfxRenderer::displayWindow(const int x, const int y, const int width, const
 #else
   display.displayWindow(rect.x, rect.y, rect.w, rect.h, fadingFix);
 #endif
+  return true;
+}
+
+bool GfxRenderer::displayIfChanged(ShownFrame& shown, const HalDisplay::RefreshMode mode) const {
+  if (!frameBuffer) return false;
+  const bool inverted = display.isInverted();
+  if (mode == HalDisplay::FAST_REFRESH && shown.pixels && shown.paint == paintCount_ && shown.inverted == inverted &&
+      memcmp(shown.pixels.get(), frameBuffer, frameBufferSize) == 0) {
+    return false;
+  }
+  displayBuffer(mode);
+  if (!shown.pixels) shown.pixels.reset(makePsramByteBufferNoThrow(frameBufferSize).release());
+  if (shown.pixels) {
+    memcpy(shown.pixels.get(), frameBuffer, frameBufferSize);
+    shown.paint = paintCount_;
+    shown.inverted = inverted;
+  }
   return true;
 }
 
@@ -3882,6 +3904,7 @@ bool GfxRenderer::combinesGrayscaleBase() const {
 }
 
 bool GfxRenderer::displayRetainedGrayscaleOverlay(int x, int y, int width, int height, bool restore) const {
+  ++paintCount_;
   if (x < 0 || y < 0 || width <= 0 || height <= 0 || x >= getScreenWidth() || y >= getScreenHeight() ||
       width > getScreenWidth() - x || height > getScreenHeight() - y)
     return false;
@@ -3897,6 +3920,7 @@ bool GfxRenderer::displayRetainedGrayscaleOverlay(int x, int y, int width, int h
 }
 
 void GfxRenderer::displayGrayscaleBase(HalDisplay::RefreshMode fallback, const bool turnOffScreen) const {
+  ++paintCount_;
   absoluteGrayPlanes = false;
   display.displayGrayscaleBase(fallback, fadingFix || turnOffScreen);
 }
@@ -3926,6 +3950,7 @@ void GfxRenderer::copyGrayscaleLsbBuffers() const { display.copyGrayscaleLsbBuff
 void GfxRenderer::copyGrayscaleMsbBuffers() const { display.copyGrayscaleMsbBuffers(frameBuffer); }
 
 void GfxRenderer::displayGrayBuffer(const bool turnOffScreen) const {
+  ++paintCount_;
 #if defined(CROSSINK_LANGUAGE_BENCHMARK)
   language_benchmark::DisplayScope timing;
 #endif
@@ -4115,6 +4140,7 @@ bool GfxRenderer::supportsDirectGrayscale() const {
 }
 
 bool GfxRenderer::displayAbsoluteGrayscaleBase(HalDisplay::RefreshMode fallback) const {
+  ++paintCount_;
   absoluteGrayPlanes = false;
 #ifdef SIMULATOR
   return false;
@@ -4126,6 +4152,7 @@ bool GfxRenderer::displayAbsoluteGrayscaleBase(HalDisplay::RefreshMode fallback)
 }
 
 bool GfxRenderer::displayDirectGrayscaleBase(HalDisplay::RefreshMode fallback) const {
+  ++paintCount_;
   absoluteGrayPlanes = false;
 #ifdef SIMULATOR
   return false;
@@ -4221,6 +4248,7 @@ bool GfxRenderer::supportsDeferredGrayscaleBase() const {
 }
 
 bool GfxRenderer::displayGrayscaleBaseAsync(HalDisplay::RefreshMode fallback) const {
+  ++paintCount_;
   absoluteGrayPlanes = false;
   if (fadingFix) {
     displayGrayscaleBase(fallback);
