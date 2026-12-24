@@ -115,8 +115,8 @@ void loop(uint32_t nowMs) {
   // pairing yet, only the pairing screen turns the radio on.
   const bool want = g_pairingOpen || (keyinput::captureEnabled() && g_hasPairing);
   if (want && !BleHid.isRunning()) {
-    // The Wi-Fi driver aborts if Bluetooth starts while its power saving is off
-    // (an SSH session turns it off).
+    // An SSH session may have turned Wi-Fi power saving off. Turn it back on:
+    // running Bluetooth without it has not been tried on a device.
     if (WiFi.getMode() != WIFI_MODE_NULL) esp_wifi_set_ps(WIFI_PS_MIN_MODEM);
     if (!BleHid.begin("CrossSmudge")) {
       LOG_ERR("BLEKBD", "BLE start failed");

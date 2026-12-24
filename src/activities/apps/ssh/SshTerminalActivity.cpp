@@ -85,8 +85,8 @@ bool isCtrlShiftKey(const keyinput::KeyEvent& ev, char plain, char shifted) {
 constexpr int kTerminalFontId = 0x7E57F047;  // fixed id, distinct from the generated built-in ids
 
 // Power saving delays every reply from the server until the radio's next
-// wake-up. It must stay on while Bluetooth runs: they share the radio, and the
-// Wi-Fi driver aborts otherwise.
+// wake-up. It stays on while Bluetooth runs: they share the radio, and that
+// combination has not been tried on a device.
 void setWifiPowerSave(const bool on) {
 #if !defined(SIMULATOR)
   if (WiFi.getMode() == WIFI_MODE_NULL || (!on && blekbd::radioOn())) return;
@@ -685,7 +685,10 @@ void SshTerminalActivity::loopTerminal() {
       logMemoryStats("SSH session open");
       setWifiPowerSave(false);
     }
-    if (state == TermBackend::State::Closed) logMemoryStats("SSH session closed");
+    if (state == TermBackend::State::Closed) {
+      logMemoryStats("SSH session closed");
+      setWifiPowerSave(true);  // the banner can stay up for a long time
+    }
     loggedState_ = state;
     dirty = true;  // the disconnected banner appears or goes away
   }
@@ -889,6 +892,7 @@ void SshTerminalActivity::loopTerminal() {
 
 void SshTerminalActivity::requestRenderWhenSettled(const bool dirty) {
   const unsigned long now = millis();
+  if (dirty) lastActivityMs_ = now;  // device buttons too
   if (dirty && !renderPending_) {
     renderPending_ = true;
     pendingSinceMs_ = now;
