@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [v2.1.0] - 2026-12-24
+
 ### Added
 
 - **Today's Paper**: a Home entry that opens today's edition of a newspaper or digest (such as Dayfold) in one press. When today's edition isn't on the card, it connects to Wi-Fi, downloads the newest one through the Dayfold plugin (or another plugin set by `plugin`) and opens it. It also deletes the old editions it downloaded, beyond the number you keep, set in `/.crosssmudge/daily-paper.json`. Your own books in the folder are never deleted unless you set `name` to match them. The X3/X4 image has no room for the download, so there it opens the newest edition already on the card. See `docs/daily-paper.md`.
