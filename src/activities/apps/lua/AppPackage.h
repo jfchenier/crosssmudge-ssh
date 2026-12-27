@@ -108,6 +108,9 @@ struct AppPackage {
           DeserializationError err = deserializeJson(doc, jsonStr);
           if (!err) {
             if (doc["id"].is<const char*>()) pkg.id = doc["id"].as<const char*>();
+            // Licorice apps (InkApp.h) name these two differently.
+            if (doc["app_id"].is<const char*>()) pkg.id = doc["app_id"].as<const char*>();
+            if (doc["display_name"].is<const char*>()) pkg.name = doc["display_name"].as<const char*>();
             if (doc["name"].is<const char*>()) pkg.name = doc["name"].as<const char*>();
             if (doc["version"].is<const char*>()) pkg.version = doc["version"].as<const char*>();
             if (doc["author"].is<const char*>()) pkg.author = doc["author"].as<const char*>();

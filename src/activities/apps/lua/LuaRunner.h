@@ -4,10 +4,12 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
 #include "KeyEvent.h"
+#include "activities/apps/lua/InkApp.h"
 
 extern "C" {
 #include "lauxlib.h"
@@ -54,6 +56,16 @@ class LuaRunner {
     return r;
   }
 
+  // A Licorice app (see InkApp.h) says when it wants a redraw; ours are redrawn
+  // after every event.
+  bool isInkApp() const { return inkHost_ != nullptr; }
+  // The text entry the app asked for, if any. Answer with onTextInput().
+  std::unique_ptr<inkapp::TextRequest> takeTextRequest() {
+    return inkHost_ ? std::move(inkHost_->textRequest) : nullptr;
+  }
+  // text is nullptr when the user cancelled.
+  void onTextInput(const std::string* text);
+
   // Permissions declared in manifest.json, known after init().
   bool hasPermission(const char* name) const;
   const std::vector<std::string>& permissions() const { return permissions_; }
@@ -97,6 +109,7 @@ class LuaRunner {
   uint32_t nextHttpRequestId_ = 1;
   std::map<uint32_t, int> httpCallbackRefs_;  // request id -> registry ref
   bool wifiConnectRequested_ = false;
+  std::unique_ptr<inkapp::Host> inkHost_;  // set for Licorice apps only
   struct NetSocket {
     int ref = LUA_NOREF;  // registry ref to the socket userdata, kept while open
     uint8_t lastState = 0;

@@ -6,7 +6,9 @@
 #include <I18n.h>
 #include <KeyInput.h>
 #include <Logging.h>
+#include <SDL.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -67,6 +69,30 @@ void loadScript() {
   }
 }
 
+// CROSSSMUDGE_SIMULATOR_KEYTEST_BUTTONS="down ok wait:60 shot:/tmp/a.pgm back"
+// presses the reader's buttons one after the other, waits frames, and writes
+// the screen to a file along the way.
+std::string buttonScript;
+bool buttonsLoaded = false;
+SDL_Scancode heldButton = SDL_SCANCODE_UNKNOWN;
+
+void pushButtonEvent(uint32_t type, SDL_Scancode code) {
+  SDL_Event e = {};
+  e.type = type;
+  e.key.keysym.scancode = code;
+  SDL_PushEvent(&e);
+}
+
+SDL_Scancode buttonScancodeFor(const std::string& name) {
+  if (name == "back") return SDL_SCANCODE_ESCAPE;
+  if (name == "ok") return SDL_SCANCODE_RETURN;
+  if (name == "left") return SDL_SCANCODE_LEFT;
+  if (name == "right") return SDL_SCANCODE_RIGHT;
+  if (name == "up") return SDL_SCANCODE_UP;
+  if (name == "down") return SDL_SCANCODE_DOWN;
+  return SDL_SCANCODE_UNKNOWN;
+}
+
 bool writePgm(const char* path) {
   const uint8_t* fb = display.getFrameBuffer();
   const int w = display.getDisplayWidth();
@@ -82,6 +108,40 @@ bool writePgm(const char* path) {
     }
   }
   std::fclose(f);
+  return true;
+}
+
+// Runs one step of the button script. Returns false once it is finished.
+bool runButtonStep() {
+  if (!buttonsLoaded) {
+    buttonsLoaded = true;
+    if (const char* buttons = std::getenv("CROSSSMUDGE_SIMULATOR_KEYTEST_BUTTONS")) buttonScript = buttons;
+  }
+  if (heldButton != SDL_SCANCODE_UNKNOWN) {
+    pushButtonEvent(SDL_KEYUP, heldButton);
+    heldButton = SDL_SCANCODE_UNKNOWN;
+    frames = 8;
+    return true;
+  }
+  const size_t start = buttonScript.find_first_not_of(' ');
+  if (start == std::string::npos) return false;
+  const size_t end = std::min(buttonScript.find(' ', start), buttonScript.size());
+  const std::string word = buttonScript.substr(start, end - start);
+  buttonScript.erase(0, end);
+  if (word.rfind("wait:", 0) == 0) {
+    frames = std::atoi(word.c_str() + 5);
+  } else if (word.rfind("shot:", 0) == 0) {
+    activityManager.requestUpdateAndWait();
+    if (!writePgm(word.c_str() + 5)) LOG_ERR("KEYTEST", "Could not write %s", word.c_str() + 5);
+  } else {
+    heldButton = buttonScancodeFor(word);
+    if (heldButton == SDL_SCANCODE_UNKNOWN) {
+      LOG_ERR("KEYTEST", "Unknown button %s", word.c_str());
+      std::_Exit(5);
+    }
+    pushButtonEvent(SDL_KEYDOWN, heldButton);
+    frames = 2;
+  }
   return true;
 }
 
@@ -146,6 +206,7 @@ void runSimulatorKeyTestTick() {
         LOG_ERR("KEYTEST", "Capture is off: app lacks the keyboard permission or failed to start");
         std::_Exit(3);
       }
+      if (runButtonStep()) return;
       if (!scriptLoaded) loadScript();
       while (!script.empty()) {
         if (!keyinput::hasRoom()) return;  // same back-pressure as the USB serial reader

@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- X4 Classic: run some apps written for Licorice, Xteink's own firmware, from their source folder. This is an early version, tested in the simulator with the Home Dashboard app for Home Assistant. Packaged `.xtapp` files don't work. See `docs/licorice-apps.md`.
+
 ## [v2.1.0] - 2026-12-24
 
 ### Added
