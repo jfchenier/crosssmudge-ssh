@@ -11,6 +11,7 @@
 #include "activities/apps/lua/AppPermissions.h"
 #include "activities/apps/lua/LuaRunner.h"
 #include "activities/network/WifiSelectionActivity.h"
+#include "activities/util/KeyboardEntryActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "network/AppHttpClient.h"
@@ -150,8 +151,7 @@ class LuaAppActivity : public Activity {
       AppHttp::Response response;
       if (AppHttp::takeResult(requestId, response)) {
         std::lock_guard<std::mutex> lock(luaMutex_);
-        runner_->onHttpResult(requestId, response.ok, response.status, response.body, response.truncated,
-                              response.error);
+        runner_->onHttpResult(requestId, response);
         buttonHandled = true;
       }
     }
@@ -169,6 +169,23 @@ class LuaAppActivity : public Activity {
                                {
                                  std::lock_guard<std::mutex> lock(luaMutex_);
                                  runner_->onWifi(hasActiveStationWifiConnection());
+                               }
+                               requestUpdate();
+                             });
+      return;
+    }
+
+    if (auto request = runner_->takeTextRequest()) {
+      startActivityForResult(std::make_unique<KeyboardEntryActivity>(
+                                 renderer, mappedInput, request->title, request->text, request->maxBytes,
+                                 request->secret ? InputType::Password : InputType::Text),
+                             [this](const ActivityResult& result) {
+                               if (!runner_) return;
+                               const auto* entered =
+                                   result.isCancelled ? nullptr : std::get_if<KeyboardResult>(&result.data);
+                               {
+                                 std::lock_guard<std::mutex> lock(luaMutex_);
+                                 runner_->onTextInput(entered ? &entered->text : nullptr);
                                }
                                requestUpdate();
                              });
@@ -215,7 +232,8 @@ class LuaAppActivity : public Activity {
       runner_->onUpdate();
     }
 
-    if (buttonHandled || (runner_ && runner_->checkAndClearRedrawRequested())) {
+    if ((buttonHandled && !runner_->isInkApp()) || runner_->hasError() ||
+        (runner_ && runner_->checkAndClearRedrawRequested())) {
       if (runner_->shouldExit()) {
         finish();
         return;

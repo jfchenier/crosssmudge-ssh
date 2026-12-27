@@ -1,5 +1,10 @@
 ## [Unreleased]
 
+### Added
+
+- X4 Classic: run some apps written for Licorice, Xteink's own firmware, from their source folder. This is an early version, tried in the simulator with Home Dashboard (Home Assistant), Lanternfall, A Dark Room, CrossDeck, getBible and Alkitab. Packaged `.xtapp` files don't work. See `docs/licorice-apps.md`.
+- Lua apps: `http` responses include the server's `headers`.
+
 ## [v2.1.0] - 2026-12-24
 
 ### Added

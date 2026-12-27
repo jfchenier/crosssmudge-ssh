@@ -167,6 +167,16 @@ bool LuaRunner::init() {
           if (perm.is<const char*>()) permissions_.emplace_back(perm.as<const char*>());
         }
       }
+      if (doc["app_id"].is<const char*>() && doc["api"].is<const char*>()) {
+        // Licorice's permission for ctx.net is our "network".
+        std::replace(permissions_.begin(), permissions_.end(), std::string("net"), std::string("network"));
+        inkHost_.reset(new (std::nothrow)
+                           inkapp::Host{renderer_, appDir_, saveDir_, std::string("/AppFiles/") + appId_, nullptr});
+        if (!inkHost_) {
+          setError("Failed to start the app (out of memory)");
+          return false;
+        }
+      }
       if (doc["min_api"].is<int>()) {
         int reqApi = doc["min_api"].as<int>();
         if (reqApi > LUA_API_VERSION) {
@@ -205,6 +215,7 @@ void LuaRunner::shutdown() {
     lua_close(L);
     L = nullptr;
   }
+  inkHost_.reset();
   if (s_activeRunner == this) {
     s_activeRunner = nullptr;
   }
@@ -221,6 +232,17 @@ void LuaRunner::setError(const char* msg) {
 bool LuaRunner::loadScript(const std::string& scriptPath) {
   if (!L && !init()) {
     return false;
+  }
+
+  if (inkHost_) {
+    s_activeRunner = this;
+    std::string err;
+    if (!inkapp::start(L, *inkHost_, err)) {
+      setError(err.c_str());
+      return false;
+    }
+    lua_gc(L, LUA_GCCOLLECT, 0);
+    return true;
   }
 
   FileReaderContext ctx;
@@ -713,8 +735,7 @@ int LuaRunner::l_wifiConnect(lua_State* L) {
   return 0;
 }
 
-void LuaRunner::onHttpResult(uint32_t requestId, bool ok, int status, const std::string& body, bool truncated,
-                             const std::string& error) {
+void LuaRunner::onHttpResult(uint32_t requestId, const AppHttp::Response& response) {
   auto it = httpCallbackRefs_.find(requestId);
   if (it == httpCallbackRefs_.end()) return;
   const int ref = it->second;
@@ -728,18 +749,24 @@ void LuaRunner::onHttpResult(uint32_t requestId, bool ok, int status, const std:
   lua_rawgeti(L, LUA_REGISTRYINDEX, ref);
   luaL_unref(L, LUA_REGISTRYINDEX, ref);
 
-  // { ok = bool, status = int, body = string, truncated = bool, error = string|nil }
-  lua_createtable(L, 0, 5);
-  lua_pushboolean(L, ok);
+  // { ok = bool, status = int, body = string, headers = table, truncated = bool, error = string|nil }
+  lua_createtable(L, 0, 6);
+  lua_pushboolean(L, response.ok);
   lua_setfield(L, -2, "ok");
-  lua_pushinteger(L, status);
+  lua_pushinteger(L, response.status);
   lua_setfield(L, -2, "status");
-  lua_pushlstring(L, body.data(), body.size());
+  lua_pushlstring(L, response.body.data(), response.body.size());
   lua_setfield(L, -2, "body");
-  lua_pushboolean(L, truncated);
+  lua_createtable(L, 0, static_cast<int>(response.headers.size()));
+  for (const auto& [name, value] : response.headers) {
+    lua_pushlstring(L, value.data(), value.size());
+    lua_setfield(L, -2, name.c_str());
+  }
+  lua_setfield(L, -2, "headers");
+  lua_pushboolean(L, response.truncated);
   lua_setfield(L, -2, "truncated");
-  if (!ok) {
-    lua_pushstring(L, error.c_str());
+  if (!response.ok) {
+    lua_pushstring(L, response.error.c_str());
     lua_setfield(L, -2, "error");
   }
   if (lua_pcall(L, 1, 0, 0) != LUA_OK) {
@@ -758,6 +785,25 @@ void LuaRunner::onWifi(bool connected) {
     return;
   }
   lua_pushboolean(L, connected);
+  if (lua_pcall(L, 1, 0, 0) != LUA_OK) {
+    setError(lua_tostring(L, -1));
+    lua_pop(L, 1);
+  }
+}
+
+void LuaRunner::onTextInput(const std::string* text) {
+  if (!L || hasError_) return;
+  s_activeRunner = this;
+  lua_getglobal(L, "on_text_input");
+  if (!lua_isfunction(L, -1)) {
+    lua_pop(L, 1);
+    return;
+  }
+  if (text) {
+    lua_pushlstring(L, text->data(), text->size());
+  } else {
+    lua_pushnil(L);
+  }
   if (lua_pcall(L, 1, 0, 0) != LUA_OK) {
     setError(lua_tostring(L, -1));
     lua_pop(L, 1);
@@ -2119,6 +2165,8 @@ int LuaRunner::l_getDate(lua_State* L) {
   lua_setfield(L, -2, "wday");
   lua_pushinteger(L, offsetMinutes);
   lua_setfield(L, -2, "offset_minutes");
+  lua_pushboolean(L, valid);  // false: the clock isn't set and this is a made-up date
+  lua_setfield(L, -2, "valid");
   return 1;
 }
 

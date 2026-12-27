@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <cstring>
 #include <memory>
 #include <mutex>
@@ -33,11 +34,24 @@ bool isRedirect(int status) {
   return status == 301 || status == 302 || status == 303 || status == 307 || status == 308;
 }
 
-esp_err_t captureLocation(esp_http_client_event_t* evt) {
-  auto* location = static_cast<std::string*>(evt->user_data);
-  if (evt->event_id == HTTP_EVENT_ON_HEADER && location && evt->header_key && evt->header_value &&
-      strcasecmp(evt->header_key, "Location") == 0) {
-    location->assign(evt->header_value);
+constexpr size_t kMaxResponseHeaders = 32;
+constexpr size_t kMaxHeaderValue = 512;
+
+using Headers = std::vector<std::pair<std::string, std::string>>;
+
+struct HopHeaders {
+  std::string location;
+  Headers all;
+};
+
+esp_err_t captureHeader(esp_http_client_event_t* evt) {
+  auto* hop = static_cast<HopHeaders*>(evt->user_data);
+  if (evt->event_id != HTTP_EVENT_ON_HEADER || !hop || !evt->header_key || !evt->header_value) return ESP_OK;
+  if (strcasecmp(evt->header_key, "Location") == 0) hop->location.assign(evt->header_value);
+  if (hop->all.size() < kMaxResponseHeaders && strlen(evt->header_value) <= kMaxHeaderValue) {
+    std::string name = evt->header_key;
+    std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return std::tolower(c); });
+    hop->all.emplace_back(std::move(name), evt->header_value);
   }
   return ESP_OK;
 }
@@ -65,7 +79,8 @@ Response perform(const Request& req) {
   for (uint8_t hop = 0; hop <= kMaxRedirects; ++hop) {
     HttpRedirectPolicy::Url current;
     HttpRedirectPolicy::parseUrl(url, current);
-    std::string location;
+    HopHeaders hopHeaders;
+    const std::string& location = hopHeaders.location;
 
     esp_http_client_config_t config = {};
     config.url = url.c_str();
@@ -75,8 +90,8 @@ Response perform(const Request& req) {
     config.timeout_ms = static_cast<int>(std::min(req.timeoutMs, kMaxTimeoutMs));
     config.crt_bundle_attach = esp_crt_bundle_attach;
     config.keep_alive_enable = false;
-    config.event_handler = captureLocation;
-    config.user_data = &location;
+    config.event_handler = captureHeader;
+    config.user_data = &hopHeaders;
 
     esp_http_client_handle_t client = esp_http_client_init(&config);
     if (!client) return fail("out of memory");
@@ -115,6 +130,7 @@ Response perform(const Request& req) {
     Response r;
     r.ok = true;
     r.status = status;
+    r.headers = std::move(hopHeaders.all);
     char buf[512];
     while (true) {
       const int n = esp_http_client_read(client, buf, sizeof(buf));
