@@ -151,8 +151,7 @@ class LuaAppActivity : public Activity {
       AppHttp::Response response;
       if (AppHttp::takeResult(requestId, response)) {
         std::lock_guard<std::mutex> lock(luaMutex_);
-        runner_->onHttpResult(requestId, response.ok, response.status, response.body, response.truncated,
-                              response.error);
+        runner_->onHttpResult(requestId, response);
         buttonHandled = true;
       }
     }

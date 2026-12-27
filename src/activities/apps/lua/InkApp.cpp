@@ -4,19 +4,33 @@
 
 #include <ArduinoJson.h>
 #include <GfxRenderer.h>
+#include <HalGPIO.h>
 #include <HalStorage.h>
+#include <I18n.h>
 #include <JpegToBmpConverter.h>
 #include <Logging.h>
 #include <PngToBmpConverter.h>
 #include <Utf8.h>
+#include <mbedtls/sha256.h>
+#include <qrcode.h>
+#include <uzlib.h>
+
+#ifdef SIMULATOR
+#include <random>
+#else
+#include <esp_random.h>
+#endif
 
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <initializer_list>
 #include <new>
 #include <utility>
+#include <vector>
 
+#include "activities/apps/lua/InkTextLayout.h"
 #include "fontIds.h"
 
 extern "C" {
@@ -175,6 +189,173 @@ int l_remove(lua_State* L) {
   const std::string pending = pendingPath(path);
   if (Storage.exists(pending.c_str())) Storage.remove(pending.c_str());
   lua_pushboolean(L, !Storage.exists(path) || Storage.remove(path));
+  return 1;
+}
+
+// size(path) -> bytes | nil
+int l_size(lua_State* L) {
+  const char* path = luaL_checkstring(L, 1);
+  HalFile file;
+  const std::string pending = pendingPath(path);
+  if (!Storage.exists(path)) path = pending.c_str();
+  if (!Storage.exists(path) || !Storage.openFileForRead("INKAPP", path, file)) return 0;
+  const bool isFile = !file.isDirectory();
+  const size_t size = file.size();
+  file.close();
+  if (!isFile) return 0;
+  lua_pushinteger(L, static_cast<lua_Integer>(size));
+  return 1;
+}
+
+// append(path, data) -> bool
+int l_append(lua_State* L) {
+  const char* path = luaL_checkstring(L, 1);
+  size_t size = 0;
+  const char* data = luaL_checklstring(L, 2, &size);
+  const std::string pending = pendingPath(path);
+  // Finish a write that a power cut interrupted, or its data would be lost.
+  if (!Storage.exists(path) && Storage.exists(pending.c_str())) Storage.rename(pending.c_str(), path);
+  const std::string dir(path, static_cast<size_t>(strrchr(path, '/') - path));
+  bool ok = Storage.ensureDirectoryExists(dir.c_str());
+  if (ok) {
+    HalFile file = Storage.open(path, O_RDWR | O_CREAT);
+    ok = file.isOpen() && file.seek(file.size()) && (size == 0 || file.write(data, size) == size);
+    file.close();
+  }
+  if (!ok) LOG_ERR("INKAPP", "Could not append to %s", path);
+  lua_pushboolean(L, ok);
+  return 1;
+}
+
+// list(dir) -> { {name, size}, ... }
+int l_list(lua_State* L) {
+  constexpr int kMaxFiles = 512;
+  const char* path = luaL_checkstring(L, 1);
+  lua_newtable(L);
+  if (!Storage.exists(path)) return 1;
+  // Nothing in this block may raise a Lua error: that would skip the closes.
+  std::vector<std::pair<std::string, size_t>> found;
+  {
+    HalFile dir = Storage.open(path);
+    if (!dir.isOpen() || !dir.isDirectory()) return 1;
+    char name[256];
+    for (HalFile entry = dir.openNextFile(); entry && found.size() < kMaxFiles; entry = dir.openNextFile()) {
+      if (!entry.isDirectory()) {
+        entry.getName(name, sizeof(name));
+        const size_t length = strlen(name);
+        const bool pending = length > 4 && strcmp(name + length - 4, ".new") == 0;
+        if (name[0] != '.' && !pending) found.emplace_back(name, entry.size());
+      }
+      entry.close();
+    }
+    dir.close();
+  }
+  lua_Integer i = 0;
+  for (const auto& [name, size] : found) {
+    lua_createtable(L, 0, 2);
+    lua_pushlstring(L, name.data(), name.size());
+    lua_setfield(L, -2, "name");
+    lua_pushinteger(L, static_cast<lua_Integer>(size));
+    lua_setfield(L, -2, "size");
+    lua_rawseti(L, -2, ++i);
+  }
+  return 1;
+}
+
+// --- bytes -------------------------------------------------------------------
+
+// sha256(bytes) -> 32 raw bytes
+int l_sha256(lua_State* L) {
+  size_t size = 0;
+  const auto* data = reinterpret_cast<const unsigned char*>(luaL_checklstring(L, 1, &size));
+  unsigned char digest[32];
+  if (mbedtls_sha256(data, size, digest, 0) != 0) {
+    LOG_ERR("INKAPP", "SHA-256 failed");
+    return 0;
+  }
+  lua_pushlstring(L, reinterpret_cast<const char*>(digest), sizeof(digest));
+  return 1;
+}
+
+// crc32(bytes) -> signed 32-bit integer
+int l_crc32(lua_State* L) {
+  size_t size = 0;
+  const char* data = luaL_checklstring(L, 1, &size);
+  const uint32_t crc = uzlib_crc32(data, static_cast<unsigned>(size), 0);
+  lua_pushinteger(L, static_cast<lua_Integer>(static_cast<int32_t>(crc)));
+  return 1;
+}
+
+// random(count) -> bytes
+int l_random(lua_State* L) {
+  const auto count = static_cast<size_t>(std::clamp<lua_Integer>(luaL_checkinteger(L, 1), 1, 1024));
+  auto* bytes = static_cast<uint8_t*>(lua_newuserdatauv(L, count, 0));
+#ifdef SIMULATOR
+  std::random_device device;
+  for (size_t i = 0; i < count; i++) bytes[i] = static_cast<uint8_t>(device());
+#else
+  esp_fill_random(bytes, count);
+#endif
+  lua_pushlstring(L, reinterpret_cast<const char*>(bytes), count);
+  return 1;
+}
+
+// base64_encode(bytes, urlSafe) -> text. The URL alphabet goes without padding.
+int l_base64Encode(lua_State* L) {
+  size_t size = 0;
+  const auto* in = reinterpret_cast<const uint8_t*>(luaL_checklstring(L, 1, &size));
+  const bool url = lua_toboolean(L, 2);
+  const char* alphabet = url ? "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+                             : "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  luaL_Buffer out;
+  luaL_buffinit(L, &out);
+  for (size_t i = 0; i < size; i += 3) {
+    const size_t left = std::min<size_t>(3, size - i);
+    const uint32_t group = in[i] << 16 | (left > 1 ? in[i + 1] << 8 : 0) | (left > 2 ? in[i + 2] : 0);
+    for (size_t k = 0; k < 4; k++) {
+      if (k <= left) {
+        luaL_addchar(&out, alphabet[group >> (18 - 6 * k) & 63]);
+      } else if (!url) {
+        luaL_addchar(&out, '=');
+      }
+    }
+  }
+  luaL_pushresult(&out);
+  return 1;
+}
+
+int base64Value(char c) {
+  if (c >= 'A' && c <= 'Z') return c - 'A';
+  if (c >= 'a' && c <= 'z') return c - 'a' + 26;
+  if (c >= '0' && c <= '9') return c - '0' + 52;
+  if (c == '+' || c == '-') return 62;
+  if (c == '/' || c == '_') return 63;
+  return -1;
+}
+
+// base64_decode(text) -> bytes | nil. Takes both alphabets.
+int l_base64Decode(lua_State* L) {
+  size_t size = 0;
+  const char* in = luaL_checklstring(L, 1, &size);
+  luaL_Buffer out;
+  luaL_buffinit(L, &out);
+  uint32_t group = 0;
+  int bits = 0;
+  for (size_t i = 0; i < size && in[i] != '='; i++) {
+    if (in[i] == '\n' || in[i] == '\r' || in[i] == ' ') continue;
+    const int value = base64Value(in[i]);
+    if (value < 0) {
+      lua_pushnil(L);
+      return 1;
+    }
+    group = group << 6 | static_cast<uint32_t>(value);
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      luaL_addchar(&out, static_cast<char>(group >> bits & 0xFF));
+    }
+  }
+  luaL_pushresult(&out);
   return 1;
 }
 
@@ -397,6 +578,85 @@ int l_measure(lua_State* L) {
   return 1;
 }
 
+struct AdvanceContext {
+  const GfxRenderer& renderer;
+  Face face;
+  EpdFontFamily::Style style;
+};
+
+int32_t advanceOf(const void* context, uint32_t cp) {
+  const auto& c = *static_cast<const AdvanceContext*>(context);
+  int32_t advance = 0;
+  int top = 0;
+  if (!c.renderer.getCodepointMetrics(c.face.fontId, cp, c.style, advance, top)) return 0;
+  return c.face.scale256 == 256 ? advance : fp4::fromPixel(fp4::toPixel(advance * c.face.scale256 / 256));
+}
+
+template <typename E>
+E pick(lua_State* L, int index, std::initializer_list<std::pair<const char*, E>> names, E fallback) {
+  const char* name = lua_type(L, index) == LUA_TSTRING ? lua_tostring(L, index) : "";
+  for (const auto& [candidate, value] : names) {
+    if (strcmp(name, candidate) == 0) return value;
+  }
+  return fallback;
+}
+
+// layout(text, px, lineHeight, width, height, gap, wrap, overflow, bold, wantLines)
+//   -> count, height, consumed bytes, { line, ... } | nil
+int l_layout(lua_State* L) {
+  size_t size = 0;
+  const char* text = luaL_checklstring(L, 1, &size);
+  const AdvanceContext context{hostOf(L).renderer, faceFor(toInt(L, 2)), styleFor(lua_toboolean(L, 9))};
+  LayoutOptions options;
+  options.lineHeight = toInt(L, 3);
+  options.width = toInt(L, 4);
+  options.height = toInt(L, 5);
+  options.lineGap = toInt(L, 6);
+  options.wrap = pick<Wrap>(L, 7, {{"char", Wrap::Char}, {"none", Wrap::None}}, Wrap::Word);
+  options.overflow =
+      pick<Overflow>(L, 8, {{"ellipsis", Overflow::Ellipsis}, {"visible", Overflow::Visible}}, Overflow::Clip);
+  const bool wantLines = lua_toboolean(L, 10);
+  const LayoutResult result = layoutText({text, size}, options, {advanceOf, &context});
+  lua_pushinteger(L, static_cast<lua_Integer>(result.lines.size()));
+  lua_pushinteger(L, result.height);
+  lua_pushinteger(L, static_cast<lua_Integer>(result.consumed));
+  if (!wantLines) return 3;
+  lua_createtable(L, static_cast<int>(result.lines.size()), 0);
+  lua_Integer i = 0;
+  for (const LayoutLine& line : result.lines) {
+    lua_pushlstring(L, text + line.start, line.end - line.start);
+    if (line.ellipsis) {
+      lua_pushstring(L, "\u2026");
+      lua_concat(L, 2);
+    }
+    lua_rawseti(L, -2, ++i);
+  }
+  return 4;
+}
+
+// covers(text, px) -> bool: whether the font has a glyph for every character
+int l_covers(lua_State* L) {
+  const auto* p = reinterpret_cast<const unsigned char*>(luaL_checkstring(L, 1));
+  const auto& fonts = hostOf(L).renderer.getFontMap();
+  const auto font = fonts.find(faceFor(toInt(L, 2)).fontId);
+  bool covered = font != fonts.end();
+  while (covered) {
+    const uint32_t cp = utf8NextCodepoint(&p);
+    if (cp == 0) break;
+    covered = cp <= ' ' || font->second.hasCodepoint(cp);
+  }
+  lua_pushboolean(L, covered);
+  return 1;
+}
+
+// insets() -> top, right, bottom, left: the edges the case covers
+int l_insets(lua_State* L) {
+  int top = 0, right = 0, bottom = 0, left = 0;
+  hostOf(L).renderer.getOrientedViewableTRBL(&top, &right, &bottom, &left);
+  for (const int side : {top, right, bottom, left}) lua_pushinteger(L, side);
+  return 4;
+}
+
 // ascent(px, lineHeight) -> pixels
 int l_ascent(lua_State* L) {
   lua_pushinteger(L, baselineIn(hostOf(L).renderer, faceFor(toInt(L, 1)), toInt(L, 2)));
@@ -518,16 +778,54 @@ bool unpackBmp(const std::string& bmp, int& width, int& height, std::string& bit
   return true;
 }
 
+uint32_t be(const uint8_t* p, int bytes) {
+  uint32_t value = 0;
+  for (int i = 0; i < bytes; i++) value = value << 8 | p[i];
+  return value;
+}
+
+// Reads an image's own size from its header.
+bool imageSize(const char* bytes, size_t size, bool isPng, int& width, int& height) {
+  const auto* p = reinterpret_cast<const uint8_t*>(bytes);
+  if (isPng) {
+    if (size < 24) return false;
+    width = static_cast<int>(be(p + 16, 4));
+    height = static_cast<int>(be(p + 20, 4));
+    return width > 0 && height > 0;
+  }
+  for (size_t at = 2; at + 9 < size && p[at] == 0xFF;) {
+    const uint8_t marker = p[at + 1];
+    if (marker == 0xFF) {  // fill byte
+      at++;
+      continue;
+    }
+    const bool isFrame = marker >= 0xC0 && marker <= 0xCF && marker != 0xC4 && marker != 0xC8 && marker != 0xCC;
+    if (isFrame) {
+      height = static_cast<int>(be(p + at + 5, 2));
+      width = static_cast<int>(be(p + at + 7, 2));
+      return width > 0 && height > 0;
+    }
+    at += 2 + be(p + at + 2, 2);
+  }
+  return false;
+}
+
 // decode_image(bytes, maxWidth, maxHeight) -> width, height, bits | nil
 int l_decodeImage(lua_State* L) {
   const Host& host = hostOf(L);
   size_t size = 0;
   const char* bytes = luaL_checklstring(L, 1, &size);
-  const int maxWidth = std::clamp(toInt(L, 2), 1, 1024);
-  const int maxHeight = std::clamp(toInt(L, 3), 1, 1024);
+  int maxWidth = std::clamp(toInt(L, 2), 1, 1024);
+  int maxHeight = std::clamp(toInt(L, 3), 1, 1024);
   const bool isJpeg = size > 3 && memcmp(bytes, "\xFF\xD8\xFF", 3) == 0;
   const bool isPng = size > 4 && memcmp(bytes, "\x89PNG", 4) == 0;
   if (!isJpeg && !isPng) return 0;
+  // The converters fill the box they are given; a small image stays small.
+  int ownWidth = 0, ownHeight = 0;
+  if (imageSize(bytes, size, isPng, ownWidth, ownHeight) && ownWidth <= maxWidth && ownHeight <= maxHeight) {
+    maxWidth = ownWidth;
+    maxHeight = ownHeight;
+  }
 
   // The converters only read from a file.
   const std::string path = host.storageDir + "/image.tmp";
@@ -554,24 +852,83 @@ int l_decodeImage(lua_State* L) {
   return 3;
 }
 
-// blit(x, y, width, height, bits, invert)
+// qr(text, maxSide) -> side, bits | nil. Every module gets the same whole number
+// of pixels, at least one.
+int l_qr(lua_State* L) {
+  // Bytes each version holds at error correction level M.
+  static constexpr uint16_t kCapacity[] = {14,  26,  42,  62,  84,  106, 122, 152, 180, 213,
+                                           251, 287, 331, 362, 412, 450, 504, 560, 624, 666};
+  size_t size = 0;
+  const char* text = luaL_checklstring(L, 1, &size);
+  const int maxSide = std::clamp(toInt(L, 2), 0, 1024);
+  const auto* fit = std::find_if(std::begin(kCapacity), std::end(kCapacity), [size](uint16_t c) { return size <= c; });
+  if (fit == std::end(kCapacity)) return 0;
+  const auto version = static_cast<uint8_t>(fit - std::begin(kCapacity) + 1);
+  auto* modules = static_cast<uint8_t*>(lua_newuserdatauv(L, qrcode_getBufferSize(version), 0));
+  QRCode code;
+  if (qrcode_initText(&code, modules, version, ECC_MEDIUM, text) != 0) {
+    LOG_ERR("INKAPP", "Could not make a QR code of %u bytes", static_cast<unsigned>(size));
+    return 0;
+  }
+  const int scale = std::max(1, maxSide / code.size);
+  const int side = code.size * scale;
+  const size_t row = (side + 7) / 8;
+  auto* bits = static_cast<char*>(lua_newuserdatauv(L, row * side, 0));
+  memset(bits, 0, row * side);
+  for (int y = 0; y < side; y++) {
+    for (int x = 0; x < side; x++) {
+      if (qrcode_getModule(&code, x / scale, y / scale)) bits[row * y + x / 8] |= static_cast<char>(0x80 >> x % 8);
+    }
+  }
+  lua_pushinteger(L, side);
+  lua_pushlstring(L, bits, row * side);
+  return 2;
+}
+
+// blit(x, y, width, height, bits, bitsWidth, bitsHeight, srcX, srcY, srcWidth, srcHeight, invert, turned)
+// Scales the source region to width x height. turned draws it upside down.
 int l_blit(lua_State* L) {
   const GfxRenderer& renderer = hostOf(L).renderer;
   const int x = toInt(L, 1), y = toInt(L, 2), width = toInt(L, 3), height = toInt(L, 4);
   size_t size = 0;
   const char* bits = luaL_checklstring(L, 5, &size);
-  const bool invert = lua_toboolean(L, 6);
-  const int row = (width + 7) / 8;
-  if (width <= 0 || height <= 0 || size < static_cast<size_t>(row) * height) return 0;
+  const int bitsWidth = toInt(L, 6), bitsHeight = toInt(L, 7);
+  const int srcX = toInt(L, 8), srcY = toInt(L, 9), srcWidth = toInt(L, 10), srcHeight = toInt(L, 11);
+  const bool invert = lua_toboolean(L, 12), turned = lua_toboolean(L, 13);
+  const int row = (bitsWidth + 7) / 8;
+  if (width <= 0 || height <= 0 || width > 4096 || height > 4096 || bitsWidth <= 0 || bitsHeight <= 0 ||
+      size < static_cast<size_t>(row) * bitsHeight) {
+    return 0;
+  }
+  if (srcX < 0 || srcY < 0 || srcWidth <= 0 || srcHeight <= 0 || srcX > bitsWidth - srcWidth ||
+      srcY > bitsHeight - srcHeight) {
+    return 0;
+  }
   const int endX = std::min(width, renderer.getScreenWidth() - x);
   const int endY = std::min(height, renderer.getScreenHeight() - y);
   for (int j = std::max(0, -y); j < endY; j++) {
+    const int fromJ = turned ? height - 1 - j : j;
+    const int top = srcY + fromJ * srcHeight / height;
+    const int bottom = std::max(top + 1, srcY + (fromJ + 1) * srcHeight / height);
     for (int i = std::max(0, -x); i < endX; i++) {
-      const bool black = (bits[row * j + i / 8] >> (7 - i % 8)) & 1;
-      renderer.drawPixel(x + i, y + j, black != invert);
+      const int fromI = turned ? width - 1 - i : i;
+      const int left = srcX + fromI * srcWidth / width;
+      const int right = std::max(left + 1, srcX + (fromI + 1) * srcWidth / width);
+      // Shrinking: a pixel is black when at least half of what it covers is.
+      int black = 0;
+      for (int v = top; v < bottom; v++) {
+        for (int u = left; u < right; u++) black += bits[row * v + u / 8] >> (7 - u % 8) & 1;
+      }
+      renderer.drawPixel(x + i, y + j, (black * 2 >= (bottom - top) * (right - left)) != invert);
     }
   }
   return 0;
+}
+
+// charging() -> bool
+int l_charging(lua_State* L) {
+  lua_pushboolean(L, gpio.isUsbConnected());
+  return 1;
 }
 
 // ask_text(title, text, secret, maxBytes): the activity opens the keyboard
@@ -589,15 +946,28 @@ const luaL_Reg kNatives[] = {{"load", l_load},
                              {"write", l_write},
                              {"exists", l_exists},
                              {"remove", l_remove},
+                             {"size", l_size},
+                             {"append", l_append},
+                             {"list", l_list},
+                             {"sha256", l_sha256},
+                             {"crc32", l_crc32},
+                             {"random", l_random},
+                             {"base64_encode", l_base64Encode},
+                             {"base64_decode", l_base64Decode},
                              {"json_decode", l_jsonDecode},
                              {"json_encode", l_jsonEncode},
                              {"measure", l_measure},
+                             {"layout", l_layout},
+                             {"covers", l_covers},
+                             {"insets", l_insets},
                              {"ascent", l_ascent},
                              {"text", l_text},
                              {"line", l_line},
                              {"polygon", l_polygon},
                              {"decode_image", l_decodeImage},
+                             {"qr", l_qr},
                              {"blit", l_blit},
+                             {"charging", l_charging},
                              {"ask_text", l_askText},
                              {nullptr, nullptr}};
 
@@ -615,6 +985,12 @@ bool start(lua_State* L, Host& host, std::string& error) {
       {"app_dir", &host.appDir}, {"storage_dir", &host.storageDir}, {"files_dir", &host.filesDir}};
   for (const auto& [name, dir] : dirs) {
     lua_pushstring(L, dir->c_str());
+    lua_setfield(L, -2, name);
+  }
+  const std::pair<const char*, const char*> texts[] = {
+      {"locale", I18N.getCode()}, {"str_yes", tr(STR_YES)}, {"str_no", tr(STR_NO)}};
+  for (const auto& [name, value] : texts) {
+    lua_pushstring(L, value);
     lua_setfield(L, -2, name);
   }
   lua_setglobal(L, "__ink");

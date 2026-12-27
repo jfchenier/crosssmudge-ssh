@@ -29,6 +29,8 @@ struct Response {
   bool ok = false;  // transport succeeded (any HTTP status)
   int status = 0;
   std::string body;
+  // Names in lower case. Bounded, so a server can't fill the memory.
+  std::vector<std::pair<std::string, std::string>> headers;
   bool truncated = false;  // body was cut at maxBytes
   std::string error;       // set when !ok
 };

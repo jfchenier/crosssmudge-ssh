@@ -63,7 +63,8 @@ The handler gets one table per key press:
 
 `opts` is `{ headers = { Name = "value" }, max_size = bytes, timeout_ms = ms }`
 (16 KB and 15 s by default, at most 128 KB and 60 s). The callback gets
-`{ ok, status, body, truncated, error }`. HTTPS checks certificates against
+`{ ok, status, headers, body, truncated, error }`, with header names in lower
+case. HTTPS checks certificates against
 the ESP-IDF bundle and never falls back to HTTP.
 
 ## net (TCP)

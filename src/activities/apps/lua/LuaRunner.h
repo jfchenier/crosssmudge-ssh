@@ -10,6 +10,7 @@
 
 #include "KeyEvent.h"
 #include "activities/apps/lua/InkApp.h"
+#include "network/AppHttpClient.h"
 
 extern "C" {
 #include "lauxlib.h"
@@ -43,8 +44,7 @@ class LuaRunner {
   void onSwipe(const char* dir);
   void onKey(const keyinput::KeyEvent& ev);
   // Deliver a finished http request to its Lua callback.
-  void onHttpResult(uint32_t requestId, bool ok, int status, const std::string& body, bool truncated,
-                    const std::string& error);
+  void onHttpResult(uint32_t requestId, const AppHttp::Response& response);
   // Pump the app's TCP sockets and deliver on_net(sock, event, info) calls.
   // Returns true when a callback ran.
   bool onNetPoll();

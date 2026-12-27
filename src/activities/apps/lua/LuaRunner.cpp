@@ -735,8 +735,7 @@ int LuaRunner::l_wifiConnect(lua_State* L) {
   return 0;
 }
 
-void LuaRunner::onHttpResult(uint32_t requestId, bool ok, int status, const std::string& body, bool truncated,
-                             const std::string& error) {
+void LuaRunner::onHttpResult(uint32_t requestId, const AppHttp::Response& response) {
   auto it = httpCallbackRefs_.find(requestId);
   if (it == httpCallbackRefs_.end()) return;
   const int ref = it->second;
@@ -750,18 +749,24 @@ void LuaRunner::onHttpResult(uint32_t requestId, bool ok, int status, const std:
   lua_rawgeti(L, LUA_REGISTRYINDEX, ref);
   luaL_unref(L, LUA_REGISTRYINDEX, ref);
 
-  // { ok = bool, status = int, body = string, truncated = bool, error = string|nil }
-  lua_createtable(L, 0, 5);
-  lua_pushboolean(L, ok);
+  // { ok = bool, status = int, body = string, headers = table, truncated = bool, error = string|nil }
+  lua_createtable(L, 0, 6);
+  lua_pushboolean(L, response.ok);
   lua_setfield(L, -2, "ok");
-  lua_pushinteger(L, status);
+  lua_pushinteger(L, response.status);
   lua_setfield(L, -2, "status");
-  lua_pushlstring(L, body.data(), body.size());
+  lua_pushlstring(L, response.body.data(), response.body.size());
   lua_setfield(L, -2, "body");
-  lua_pushboolean(L, truncated);
+  lua_createtable(L, 0, static_cast<int>(response.headers.size()));
+  for (const auto& [name, value] : response.headers) {
+    lua_pushlstring(L, value.data(), value.size());
+    lua_setfield(L, -2, name.c_str());
+  }
+  lua_setfield(L, -2, "headers");
+  lua_pushboolean(L, response.truncated);
   lua_setfield(L, -2, "truncated");
-  if (!ok) {
-    lua_pushstring(L, error.c_str());
+  if (!response.ok) {
+    lua_pushstring(L, response.error.c_str());
     lua_setfield(L, -2, "error");
   }
   if (lua_pcall(L, 1, 0, 0) != LUA_OK) {
