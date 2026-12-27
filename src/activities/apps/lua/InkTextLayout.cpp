@@ -168,7 +168,6 @@ LayoutResult layoutText(std::string_view text, const LayoutOptions& options, con
   const int limit = maxLines(options);
   const int32_t available = static_cast<int32_t>(std::clamp(options.width, 0, 100000)) * 16;
   LineScanner line(text, source);
-  bool lastLineTooWide = false;
 
   size_t at = 0;
   while (at < text.size() && static_cast<int>(result.lines.size()) < limit) {
@@ -184,14 +183,14 @@ LayoutResult layoutText(std::string_view text, const LayoutOptions& options, con
       width += line.at(i).advance;
       if (width <= available) fits = i + 1;
     }
-    lastLineTooWide = width > available;
+    const bool tooWide = width > available;
     // A line that can't wrap is cut at the edge of the box.
-    if (lastLineTooWide && options.overflow == Overflow::Clip) to = fits;
+    if (tooWide && options.overflow == Overflow::Clip) to = fits;
 
     LayoutLine out;
     out.start = line.byteAt(from);
     out.end = std::max(out.start, line.byteAt(to));
-    out.ellipsis = lastLineTooWide && options.overflow == Overflow::Ellipsis;
+    out.ellipsis = tooWide && options.overflow == Overflow::Ellipsis;
     result.lines.push_back(out);
 
     const bool paragraphDone = !line.has(end);
